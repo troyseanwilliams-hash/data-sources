@@ -1,0 +1,546 @@
+import { useState } from "react";
+import { AppLayout } from "@/components/layout/AppLayout";
+import { usePortfolios, useCreatePortfolio, useUpdatePortfolio, useDeletePortfolio, useHoldings, useAddHolding, useDeleteHolding, useRefreshPrices } from "@/hooks/use-finance";
+import { useToast } from "@/hooks/use-toast";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Briefcase, Plus, Trash2, RefreshCw, TrendingUp, TrendingDown, Eye, DollarSign, ToggleLeft, ToggleRight, HelpCircle, Sparkles, Shield, BarChart3, Loader2, ChevronDown } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+
+const TAX_TYPE_LABELS: Record<string, string> = {
+  "pre-tax": "Pre-Tax",
+  "roth": "Roth",
+  "taxable": "Taxable",
+};
+
+const TAX_TYPE_STYLES: Record<string, string> = {
+  "pre-tax": "bg-amber-500/10 text-amber-600",
+  "roth": "bg-sky-500/10 text-sky-600",
+  "taxable": "bg-violet-500/10 text-violet-600",
+};
+
+export default function Portfolio() {
+  const { data: portfolios = [], isLoading } = usePortfolios();
+  const createPortfolio = useCreatePortfolio();
+  const updatePortfolio = useUpdatePortfolio();
+  const deletePortfolio = useDeletePortfolio();
+  const refreshPrices = useRefreshPrices();
+  const { toast } = useToast();
+
+  const [newPortfolioName, setNewPortfolioName] = useState("");
+  const [selectedPortfolioId, setSelectedPortfolioId] = useState<number | null>(null);
+
+  const [newPortfolioTaxType, setNewPortfolioTaxType] = useState("pre-tax");
+
+  const handleCreatePortfolio = () => {
+    if (!newPortfolioName.trim()) return;
+    createPortfolio.mutate(
+      { name: newPortfolioName.trim(), includeInNetWorth: true, taxType: newPortfolioTaxType },
+      {
+        onSuccess: () => {
+          setNewPortfolioName("");
+          setNewPortfolioTaxType("pre-tax");
+          toast({ title: "Portfolio created" });
+        },
+        onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+      }
+    );
+  };
+
+  const handleToggleNetWorth = (id: number, current: boolean) => {
+    updatePortfolio.mutate(
+      { id, includeInNetWorth: !current },
+      {
+        onSuccess: () => toast({ title: !current ? "Included in net worth" : "Switched to watch list" }),
+      }
+    );
+  };
+
+  const handleRefreshPrices = () => {
+    refreshPrices.mutate(undefined, {
+      onSuccess: (data: any) => toast({ title: `Updated ${data.updated} stock price(s)` }),
+      onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+    });
+  };
+
+  if (isLoading) {
+    return (
+      <AppLayout>
+        <div className="flex items-center justify-center h-full min-h-[60vh]">
+          <div className="w-12 h-12 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
+        </div>
+      </AppLayout>
+    );
+  }
+
+  return (
+    <AppLayout>
+      <div className="space-y-8">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-3xl font-display font-bold text-foreground tracking-tight" data-testid="text-portfolio-title">Stock Portfolio</h1>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button type="button" className="text-muted-foreground/60 hover:text-primary transition-colors" data-testid="button-tooltip-portfolio">
+                    <HelpCircle className="w-5 h-5" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="max-w-[300px] text-xs leading-relaxed">
+                  You can leave Current Retirement Savings at $0 and manage your own portfolio here, enter your total balance on the Profile page, or use a combination of both.
+                </TooltipContent>
+              </Tooltip>
+            </div>
+            <p className="text-muted-foreground mt-1">Track your investments and include them in your net worth.</p>
+          </div>
+          <button
+            onClick={handleRefreshPrices}
+            disabled={refreshPrices.isPending}
+            className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-xl font-semibold text-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
+            data-testid="button-refresh-prices"
+          >
+            <RefreshCw size={16} className={refreshPrices.isPending ? "animate-spin" : ""} />
+            Refresh All Prices
+          </button>
+        </div>
+
+        <div className="glass-panel p-4 rounded-2xl">
+          <div className="flex gap-3">
+            <input
+              type="text"
+              placeholder="New portfolio name..."
+              value={newPortfolioName}
+              onChange={(e) => setNewPortfolioName(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleCreatePortfolio()}
+              className="flex-1 p-3 bg-muted rounded-xl border-none focus:ring-2 focus:ring-primary text-sm"
+              data-testid="input-portfolio-name"
+            />
+            <select
+              value={newPortfolioTaxType}
+              onChange={(e) => setNewPortfolioTaxType(e.target.value)}
+              className="p-3 bg-muted rounded-xl border-none focus:ring-2 focus:ring-primary text-sm"
+              data-testid="select-portfolio-tax-type"
+            >
+              <option value="pre-tax">Pre-Tax</option>
+              <option value="roth">Roth (Post-Tax)</option>
+              <option value="taxable">Taxable</option>
+            </select>
+            <button
+              onClick={handleCreatePortfolio}
+              disabled={createPortfolio.isPending || !newPortfolioName.trim()}
+              className="px-5 py-3 bg-primary text-primary-foreground rounded-xl font-semibold text-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
+              data-testid="button-create-portfolio"
+            >
+              <Plus size={16} />
+            </button>
+          </div>
+        </div>
+
+        {portfolios.length === 0 ? (
+          <div className="glass-panel p-12 rounded-2xl text-center">
+            <Briefcase className="mx-auto mb-4 opacity-30" size={48} />
+            <p className="text-muted-foreground">No portfolios yet. Create one above to start tracking stocks.</p>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {portfolios.map((portfolio: any) => (
+              <PortfolioCard
+                key={portfolio.id}
+                portfolio={portfolio}
+                isSelected={selectedPortfolioId === portfolio.id}
+                onSelect={() => setSelectedPortfolioId(selectedPortfolioId === portfolio.id ? null : portfolio.id)}
+                onToggleNetWorth={() => handleToggleNetWorth(portfolio.id, portfolio.includeInNetWorth)}
+                onUpdateTaxType={(taxType: string) => {
+                  updatePortfolio.mutate(
+                    { id: portfolio.id, taxType },
+                    { onSuccess: () => toast({ title: `Tax type set to ${TAX_TYPE_LABELS[taxType] || taxType}` }) }
+                  );
+                }}
+                onDelete={() => {
+                  deletePortfolio.mutate(portfolio.id, {
+                    onSuccess: () => {
+                      if (selectedPortfolioId === portfolio.id) setSelectedPortfolioId(null);
+                      toast({ title: "Portfolio deleted" });
+                    },
+                  });
+                }}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    </AppLayout>
+  );
+}
+
+function PortfolioCard({
+  portfolio,
+  isSelected,
+  onSelect,
+  onToggleNetWorth,
+  onUpdateTaxType,
+  onDelete,
+}: {
+  portfolio: any;
+  isSelected: boolean;
+  onSelect: () => void;
+  onToggleNetWorth: () => void;
+  onUpdateTaxType: (taxType: string) => void;
+  onDelete: () => void;
+}) {
+  const { data: holdings = [], isLoading } = useHoldings(portfolio.id);
+  const addHolding = useAddHolding();
+  const deleteHolding = useDeleteHolding();
+  const { toast } = useToast();
+
+  const [symbol, setSymbol] = useState("");
+  const [shares, setShares] = useState("");
+  const [costBasis, setCostBasis] = useState("");
+  const [analysis, setAnalysis] = useState<any>(null);
+  const [analysisLoading, setAnalysisLoading] = useState(false);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [analysisOpen, setAnalysisOpen] = useState(true);
+
+  const handleAnalyze = async () => {
+    setAnalysisLoading(true);
+    setAnalysisError(null);
+    try {
+      const res = await fetch(`/api/portfolios/${portfolio.id}/analyze`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.message || "Analysis failed");
+      }
+      const data = await res.json();
+      setAnalysis(data);
+    } catch (e: any) {
+      setAnalysisError(e.message || "Something went wrong");
+      toast({ title: "Analysis Error", description: e.message, variant: "destructive" });
+    } finally {
+      setAnalysisLoading(false);
+    }
+  };
+
+  const totalValue = holdings.reduce((sum: number, h: any) => sum + Number(h.shares) * Number(h.currentPrice), 0);
+  const totalCost = holdings.reduce((sum: number, h: any) => sum + Number(h.shares) * Number(h.costBasis), 0);
+  const totalGain = totalValue - totalCost;
+  const totalGainPct = totalCost > 0 ? (totalGain / totalCost) * 100 : 0;
+
+  const handleAddHolding = () => {
+    if (!symbol.trim() || !shares || !costBasis) return;
+    addHolding.mutate(
+      { portfolioId: portfolio.id, symbol: symbol.toUpperCase(), shares, costBasis },
+      {
+        onSuccess: () => {
+          setSymbol("");
+          setShares("");
+          setCostBasis("");
+          toast({ title: `Added ${symbol.toUpperCase()}` });
+        },
+        onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+      }
+    );
+  };
+
+  const oldestUpdate = holdings.length > 0
+    ? new Date(Math.min(...holdings.map((h: any) => new Date(h.lastUpdated).getTime()))).toLocaleString()
+    : null;
+
+  return (
+    <Card className="glass-panel border-border/50 rounded-2xl overflow-hidden">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3 cursor-pointer" onClick={onSelect} data-testid={`button-select-portfolio-${portfolio.id}`}>
+            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
+              <Briefcase size={20} className="text-primary" />
+            </div>
+            <div>
+              <CardTitle className="text-lg font-display" data-testid={`text-portfolio-name-${portfolio.id}`}>{portfolio.name}</CardTitle>
+              <div className="flex items-center gap-2 mt-0.5">
+                <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${portfolio.includeInNetWorth ? 'bg-emerald-500/10 text-emerald-600' : 'bg-muted text-muted-foreground'}`}>
+                  {portfolio.includeInNetWorth ? "In Net Worth" : "Watch List"}
+                </span>
+                <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${TAX_TYPE_STYLES[portfolio.taxType] || TAX_TYPE_STYLES["pre-tax"]}`} data-testid={`badge-tax-type-${portfolio.id}`}>
+                  {TAX_TYPE_LABELS[portfolio.taxType] || "Pre-Tax"}
+                </span>
+                {oldestUpdate && <span className="text-[10px] text-muted-foreground">Updated: {oldestUpdate}</span>}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleAnalyze}
+              disabled={analysisLoading || holdings.length === 0}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-primary/30 text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
+              title="AI Portfolio Analysis"
+              data-testid={`button-analyze-portfolio-${portfolio.id}`}
+            >
+              {analysisLoading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+              {analysisLoading ? "Analyzing..." : "Analyze"}
+            </button>
+            <select
+              value={portfolio.taxType || "pre-tax"}
+              onChange={(e) => onUpdateTaxType(e.target.value)}
+              className="px-2 py-1.5 text-xs bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary"
+              title="Tax treatment"
+              data-testid={`select-tax-type-${portfolio.id}`}
+            >
+              <option value="pre-tax">Pre-Tax</option>
+              <option value="roth">Roth</option>
+              <option value="taxable">Taxable</option>
+            </select>
+            <button
+              onClick={onToggleNetWorth}
+              className="p-2 text-muted-foreground hover:text-primary transition-colors"
+              title={portfolio.includeInNetWorth ? "Switch to Watch List" : "Include in Net Worth"}
+              data-testid={`button-toggle-networth-${portfolio.id}`}
+            >
+              {portfolio.includeInNetWorth ? <ToggleRight size={24} className="text-emerald-500" /> : <ToggleLeft size={24} />}
+            </button>
+            <button onClick={onDelete} className="p-2 text-muted-foreground hover:text-destructive transition-colors" data-testid={`button-delete-portfolio-${portfolio.id}`}>
+              <Trash2 size={18} />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-4 mt-4 p-3 bg-muted/50 rounded-xl">
+          <div>
+            <p className="text-xs text-muted-foreground">Total Value</p>
+            <p className="text-lg font-bold font-display" data-testid={`text-portfolio-value-${portfolio.id}`}>${totalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">Total Gain/Loss</p>
+            <p className={`text-lg font-bold font-display flex items-center gap-1 ${totalGain >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
+              {totalGain >= 0 ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
+              ${Math.abs(totalGain).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">Return</p>
+            <p className={`text-lg font-bold font-display ${totalGainPct >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
+              {totalGainPct >= 0 ? '+' : ''}{totalGainPct.toFixed(2)}%
+            </p>
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="space-y-4">
+        <div className="flex gap-2">
+          <input
+            type="text"
+            placeholder="Symbol (AAPL)"
+            value={symbol}
+            onChange={(e) => setSymbol(e.target.value.toUpperCase())}
+            className="w-28 p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm font-mono"
+            data-testid={`input-symbol-${portfolio.id}`}
+          />
+          <input
+            type="number"
+            placeholder="Shares"
+            value={shares}
+            onChange={(e) => setShares(e.target.value)}
+            className="w-24 p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm"
+            data-testid={`input-shares-${portfolio.id}`}
+          />
+          <input
+            type="number"
+            placeholder="Cost/share"
+            value={costBasis}
+            onChange={(e) => setCostBasis(e.target.value)}
+            className="w-28 p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm"
+            data-testid={`input-cost-basis-${portfolio.id}`}
+          />
+          <button
+            onClick={handleAddHolding}
+            disabled={addHolding.isPending || !symbol || !shares || !costBasis}
+            className="px-4 py-2 bg-primary text-primary-foreground rounded-lg font-semibold text-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
+            data-testid={`button-add-holding-${portfolio.id}`}
+          >
+            {addHolding.isPending ? "..." : "Add"}
+          </button>
+        </div>
+
+        {isLoading ? (
+          <div className="flex justify-center py-4">
+            <div className="w-6 h-6 border-2 border-primary/20 border-t-primary rounded-full animate-spin" />
+          </div>
+        ) : holdings.length === 0 ? (
+          <div className="text-center py-6 text-muted-foreground text-sm">
+            <Eye className="mx-auto mb-2 opacity-30" size={24} />
+            No holdings yet. Add a stock above.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border/50 text-xs text-muted-foreground uppercase">
+                  <th className="text-left py-2 px-2">Symbol</th>
+                  <th className="text-right py-2 px-2">Shares</th>
+                  <th className="text-right py-2 px-2">Cost Basis</th>
+                  <th className="text-right py-2 px-2">Price</th>
+                  <th className="text-right py-2 px-2">Value</th>
+                  <th className="text-right py-2 px-2">Gain/Loss</th>
+                  <th className="text-right py-2 px-2"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {holdings.map((h: any) => {
+                  const value = Number(h.shares) * Number(h.currentPrice);
+                  const cost = Number(h.shares) * Number(h.costBasis);
+                  const gain = value - cost;
+                  const gainPct = cost > 0 ? (gain / cost) * 100 : 0;
+                  return (
+                    <tr key={h.id} className="border-b border-border/30 hover:bg-muted/30 transition-colors" data-testid={`row-holding-${h.id}`}>
+                      <td className="py-3 px-2 font-mono font-bold text-primary" data-testid={`text-holding-symbol-${h.id}`}>{h.symbol}</td>
+                      <td className="py-3 px-2 text-right">{Number(h.shares).toLocaleString()}</td>
+                      <td className="py-3 px-2 text-right">${Number(h.costBasis).toFixed(2)}</td>
+                      <td className="py-3 px-2 text-right font-semibold">${Number(h.currentPrice).toFixed(2)}</td>
+                      <td className="py-3 px-2 text-right font-semibold">${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                      <td className={`py-3 px-2 text-right font-semibold ${gain >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
+                        {gain >= 0 ? '+' : ''}${gain.toFixed(2)} ({gainPct >= 0 ? '+' : ''}{gainPct.toFixed(1)}%)
+                      </td>
+                      <td className="py-3 px-2 text-right">
+                        <button
+                          onClick={() => deleteHolding.mutate(h.id, { onSuccess: () => toast({ title: `Removed ${h.symbol}` }) })}
+                          className="p-1 text-muted-foreground hover:text-destructive transition-colors"
+                          data-testid={`button-delete-holding-${h.id}`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {analysisLoading && !analysis && (
+          <div className="mt-4 p-6 bg-muted/30 rounded-xl flex items-center justify-center gap-3">
+            <Loader2 className="h-6 w-6 animate-spin text-primary" />
+            <span className="text-muted-foreground font-medium">Analyzing your portfolio with AI...</span>
+          </div>
+        )}
+
+        {analysisError && !analysis && (
+          <div className="mt-4 p-4 bg-destructive/10 rounded-xl text-destructive text-sm" data-testid={`text-analysis-error-${portfolio.id}`}>
+            {analysisError}
+          </div>
+        )}
+
+        {analysis && (
+          <div className="mt-4" data-testid={`panel-analysis-${portfolio.id}`}>
+            <button
+              onClick={() => setAnalysisOpen(!analysisOpen)}
+              className="w-full flex items-center justify-between p-3 rounded-xl bg-muted/40 transition-colors"
+              data-testid={`button-toggle-analysis-${portfolio.id}`}
+            >
+              <h4 className="font-display font-bold text-base flex items-center gap-2">
+                <Sparkles size={16} className="text-primary" />
+                AI Portfolio Analysis
+                <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
+                  analysis.grade?.startsWith('A') || analysis.grade?.startsWith('B') ? 'bg-emerald-500/15 text-emerald-500' :
+                  analysis.grade?.startsWith('C') ? 'bg-amber-500/15 text-amber-500' : 'bg-red-500/15 text-red-500'
+                }`}>
+                  {analysis.grade}
+                </span>
+                <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
+                  analysis.riskScore <= 30 ? 'bg-emerald-500/15 text-emerald-500' :
+                  analysis.riskScore <= 60 ? 'bg-amber-500/15 text-amber-500' : 'bg-red-500/15 text-red-500'
+                }`}>
+                  Risk {analysis.riskScore}
+                </span>
+              </h4>
+              <ChevronDown size={18} className={`text-muted-foreground transition-transform duration-200 ${analysisOpen ? 'rotate-180' : ''}`} />
+            </button>
+
+            {analysisOpen && (
+              <div className="mt-3 space-y-4">
+                <div className="flex justify-end">
+                  <button
+                    onClick={handleAnalyze}
+                    disabled={analysisLoading}
+                    className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition-colors"
+                    data-testid={`button-reanalyze-${portfolio.id}`}
+                  >
+                    {analysisLoading ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                    Re-analyze
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  <div className="p-4 bg-muted/50 rounded-xl text-center">
+                    <p className="text-[10px] font-bold uppercase text-muted-foreground mb-1">Risk Score</p>
+                    <div className={`text-3xl font-display font-bold ${
+                      analysis.riskScore <= 30 ? 'text-emerald-500' : 
+                      analysis.riskScore <= 60 ? 'text-amber-500' : 'text-red-500'
+                    }`} data-testid={`text-risk-score-${portfolio.id}`}>
+                      {analysis.riskScore}
+                    </div>
+                    <p className="text-[10px] text-muted-foreground mt-0.5">
+                      {analysis.riskScore <= 30 ? 'Conservative' : analysis.riskScore <= 60 ? 'Moderate' : 'Aggressive'}
+                    </p>
+                  </div>
+
+                  <div className="p-4 bg-muted/50 rounded-xl text-center">
+                    <p className="text-[10px] font-bold uppercase text-muted-foreground mb-1">Grade</p>
+                    <div className={`text-3xl font-display font-bold ${
+                      analysis.grade?.startsWith('A') || analysis.grade?.startsWith('B') ? 'text-emerald-500' : 
+                      analysis.grade?.startsWith('C') ? 'text-amber-500' : 'text-red-500'
+                    }`} data-testid={`text-grade-${portfolio.id}`}>
+                      {analysis.grade}
+                    </div>
+                    <p className="text-[10px] text-muted-foreground mt-0.5 line-clamp-2">{analysis.gradeReason}</p>
+                  </div>
+
+                  <div className="p-4 bg-muted/50 rounded-xl">
+                    <p className="text-[10px] font-bold uppercase text-muted-foreground mb-1 flex items-center gap-1">
+                      <Shield size={10} />
+                      vs Target Allocation
+                    </p>
+                    <p className="text-xs text-foreground leading-relaxed" data-testid={`text-target-comparison-${portfolio.id}`}>
+                      {analysis.targetComparison || analysis.buffettComparison}
+                    </p>
+                  </div>
+
+                  <div className="p-4 bg-muted/50 rounded-xl">
+                    <p className="text-[10px] font-bold uppercase text-muted-foreground mb-1 flex items-center gap-1">
+                      <BarChart3 size={10} />
+                      AI Market Observations
+                    </p>
+                    <p className="text-xs text-foreground leading-relaxed" data-testid={`text-market-condition-${portfolio.id}`}>
+                      {analysis.marketConditionNote || analysis.conservativeComparison}
+                    </p>
+                  </div>
+                </div>
+
+                {analysis.recommendations && analysis.recommendations.length > 0 && (
+                  <div className="space-y-2">
+                    <h5 className="text-xs font-bold uppercase text-muted-foreground">AI Portfolio Recommendations</h5>
+                    <ul className="space-y-2" data-testid={`list-recommendations-${portfolio.id}`}>
+                      {analysis.recommendations.map((rec: string, i: number) => (
+                        <li key={i} className="flex items-start gap-3 p-3 bg-primary/5 rounded-xl border border-primary/10">
+                          <div className="mt-0.5 flex-shrink-0 w-5 h-5 rounded-full bg-primary/15 flex items-center justify-center text-[10px] font-bold text-primary">
+                            {i + 1}
+                          </div>
+                          <span className="text-sm" data-testid={`text-recommendation-${portfolio.id}-${i}`}>{rec}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <p className="text-[10px] text-muted-foreground text-right italic">
+                  Analysis generated {new Date(analysis.analysisDate).toLocaleString()}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

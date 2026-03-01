@@ -1,16 +1,121 @@
-import { Switch, Route } from "wouter";
+import { useEffect, useState } from "react";
+import { Switch, Route, useLocation, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import NotFound from "@/pages/not-found";
+import { ThemeProvider } from "@/components/ThemeProvider";
+import { useAuth } from "@/hooks/use-auth";
+import { useIntake } from "@/hooks/use-finance";
+
+import Landing from "./pages/Landing";
+import Welcome from "./pages/Welcome";
+import Intake from "./pages/Intake";
+import Dashboard from "./pages/Dashboard";
+import Assets from "./pages/Assets";
+import Debts from "./pages/Debts";
+import Subscriptions from "./pages/Subscriptions";
+import Insights from "./pages/Insights";
+import Goals from "./pages/Goals";
+import Profile from "./pages/Profile";
+import Portfolio from "./pages/Portfolio";
+import Pricing from "./pages/Pricing";
+import NotFound from "./pages/not-found";
+
+function LoadingSpinner() {
+  return (
+    <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="w-12 h-12 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
+    </div>
+  );
+}
+
+function ProtectedRoute({ component: Component, requireIntake = true, requireWelcome = true, skipRedirects = false }: { component: any, requireIntake?: boolean, requireWelcome?: boolean, skipRedirects?: boolean }) {
+  const { isAuthenticated, isLoading: authLoading, user } = useAuth();
+  const { data: intakeData, isLoading: intakeLoading } = useIntake();
+  const [redirectTo, setRedirectTo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (authLoading || intakeLoading || !isAuthenticated || skipRedirects) return;
+
+    if (requireWelcome && !user?.welcomeCompleted) {
+      setRedirectTo("/welcome");
+    } else if (requireIntake && !intakeData) {
+      setRedirectTo("/intake");
+    } else if (!requireIntake && intakeData) {
+      setRedirectTo("/");
+    } else {
+      setRedirectTo(null);
+    }
+  }, [authLoading, intakeLoading, isAuthenticated, skipRedirects, requireWelcome, requireIntake, user?.welcomeCompleted, intakeData]);
+
+  if (authLoading || (isAuthenticated && intakeLoading)) {
+    return <LoadingSpinner />;
+  }
+
+  if (!isAuthenticated) {
+    window.location.href = "/api/login";
+    return null;
+  }
+
+  if (skipRedirects) {
+    return <Component />;
+  }
+
+  if (redirectTo) {
+    return <Redirect to={redirectTo} />;
+  }
+
+  return <Component />;
+}
 
 function Router() {
+  const { isAuthenticated, isLoading } = useAuth();
+
+  if (isLoading) {
+    return <LoadingSpinner />;
+  }
+
   return (
     <Switch>
-      {/* Add pages below */}
-      {/* <Route path="/" component={Home}/> */}
-      {/* Fallback to 404 */}
+      <Route path="/">
+        {isAuthenticated ? <ProtectedRoute component={Dashboard} /> : <Landing />}
+      </Route>
+
+      <Route path="/welcome">
+        <ProtectedRoute component={Welcome} skipRedirects />
+      </Route>
+
+      <Route path="/intake">
+        <ProtectedRoute component={Intake} requireIntake={false} />
+      </Route>
+
+      <Route path="/assets">
+        <ProtectedRoute component={Assets} />
+      </Route>
+      <Route path="/debts">
+        <ProtectedRoute component={Debts} />
+      </Route>
+      <Route path="/subscriptions">
+        <ProtectedRoute component={Subscriptions} />
+      </Route>
+      <Route path="/insights">
+        <ProtectedRoute component={Insights} />
+      </Route>
+      <Route path="/portfolio">
+        <ProtectedRoute component={Portfolio} />
+      </Route>
+      <Route path="/goals">
+        <ProtectedRoute component={Goals} />
+      </Route>
+      <Route path="/profile">
+        <ProtectedRoute component={Profile} />
+      </Route>
+
+      <Route path="/pricing">
+        <Pricing />
+      </Route>
+
       <Route component={NotFound} />
     </Switch>
   );
@@ -18,12 +123,14 @@ function Router() {
 
 function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <Toaster />
-        <Router />
-      </TooltipProvider>
-    </QueryClientProvider>
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <Toaster />
+          <Router />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </ThemeProvider>
   );
 }
 

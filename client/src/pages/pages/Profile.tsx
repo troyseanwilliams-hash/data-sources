@@ -1,0 +1,678 @@
+import { useState, useEffect } from "react";
+import { useIntake, useSubmitIntake } from "@/hooks/use-finance";
+import { AppLayout } from "@/components/layout/AppLayout";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useToast } from "@/hooks/use-toast";
+import { User, Calendar, DollarSign, Home, Shield, Save, Loader2, TrendingUp, PiggyBank, HelpCircle, Activity, Heart, Receipt, Landmark } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+
+export default function Profile() {
+  const { data: intake, isLoading } = useIntake();
+  const submitMutation = useSubmitIntake();
+  const { toast } = useToast();
+  
+  const [formData, setFormData] = useState({
+    age: "",
+    spouseAge: "",
+    targetRetirementAge: "",
+    spouseTargetRetirementAge: "",
+    currentIncome: "",
+    currentIncomeFrequency: "monthly",
+    spouseCurrentIncome: "",
+    spouseCurrentIncomeFrequency: "monthly",
+    monthlyIncome: "",
+    spouseMonthlyIncome: "",
+    monthlyExpenses: "",
+    monthlyRetirementExpenses: "",
+    monthlySavingsRate: "",
+    monthlyRetirementContribution: "",
+    currentRetirementSavings: "",
+    expectedAnnualReturn: "",
+    withdrawalRate: "",
+    retirementLifestyle: "comfortable",
+    yearsUntilSocialSecurity: "",
+    spouseYearsUntilSocialSecurity: "",
+    socialSecurityStartAge: "",
+    spouseSocialSecurityStartAge: "",
+    socialSecurityAmount: "",
+    spouseSocialSecurityAmount: "",
+    primaryHomeValue: "",
+    primaryGoal: "",
+    riskTolerance: "",
+    inflationRate: "3",
+    estimatedHealthcareCost: "0",
+    medicareEligibilityAge: "65",
+    effectiveTaxRate: "15",
+    hasRothAccounts: false,
+    longTermCareCost: "0",
+    longTermCareStartAge: "80",
+    legacyGoalAmount: "0"
+  });
+
+  useEffect(() => {
+    if (intake) {
+      setFormData({
+        age: intake.age.toString(),
+        spouseAge: intake.spouseAge?.toString() || "",
+        targetRetirementAge: intake.targetRetirementAge.toString(),
+        spouseTargetRetirementAge: intake.spouseTargetRetirementAge?.toString() || "",
+        currentIncome: intake.currentIncome?.toString() || "0",
+        currentIncomeFrequency: intake.currentIncomeFrequency || "monthly",
+        spouseCurrentIncome: intake.spouseCurrentIncome?.toString() || "0",
+        spouseCurrentIncomeFrequency: intake.spouseCurrentIncomeFrequency || "monthly",
+        monthlyIncome: intake.monthlyIncome.toString(),
+        spouseMonthlyIncome: intake.spouseMonthlyIncome?.toString() || "0",
+        monthlyExpenses: intake.monthlyExpenses?.toString() || "0",
+        monthlyRetirementExpenses: intake.monthlyRetirementExpenses?.toString() || "",
+        monthlySavingsRate: intake.monthlySavingsRate?.toString() || "0",
+        monthlyRetirementContribution: intake.monthlyRetirementContribution?.toString() || "0",
+        currentRetirementSavings: intake.currentRetirementSavings?.toString() || "0",
+        expectedAnnualReturn: intake.expectedAnnualReturn?.toString() || "7",
+        withdrawalRate: intake.withdrawalRate?.toString() || "4",
+        retirementLifestyle: intake.retirementLifestyle,
+        yearsUntilSocialSecurity: intake.yearsUntilSocialSecurity?.toString() || "",
+        spouseYearsUntilSocialSecurity: intake.spouseYearsUntilSocialSecurity?.toString() || "",
+        socialSecurityStartAge: intake.socialSecurityStartAge?.toString() || "",
+        spouseSocialSecurityStartAge: intake.spouseSocialSecurityStartAge?.toString() || "",
+        socialSecurityAmount: intake.socialSecurityAmount?.toString() || "0",
+        spouseSocialSecurityAmount: intake.spouseSocialSecurityAmount?.toString() || "0",
+        primaryHomeValue: intake.primaryHomeValue?.toString() || "0",
+        primaryGoal: intake.primaryGoal,
+        riskTolerance: intake.riskTolerance,
+        inflationRate: intake.inflationRate?.toString() || "3",
+        estimatedHealthcareCost: intake.estimatedHealthcareCost?.toString() || "0",
+        medicareEligibilityAge: intake.medicareEligibilityAge?.toString() || "65",
+        effectiveTaxRate: intake.effectiveTaxRate?.toString() || "15",
+        hasRothAccounts: intake.hasRothAccounts ?? false,
+        longTermCareCost: intake.longTermCareCost?.toString() || "0",
+        longTermCareStartAge: intake.longTermCareStartAge?.toString() || "80",
+        legacyGoalAmount: intake.legacyGoalAmount?.toString() || "0"
+      });
+    }
+  }, [intake]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const stringFields = ['planningType', 'retirementLifestyle', 'primaryGoal', 'riskTolerance', 'currentIncomeFrequency', 'spouseCurrentIncomeFrequency'];
+      const sanitized = Object.fromEntries(
+        Object.entries(formData).map(([key, value]) => [key, value === "" ? (stringFields.includes(key) ? value : "0") : value])
+      );
+      await submitMutation.mutateAsync(sanitized);
+      toast({
+        title: "Profile Updated",
+        description: "Your retirement engine parameters have been successfully saved.",
+      });
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Update Failed",
+        description: "There was an error saving your changes.",
+      });
+    }
+  };
+
+  const updateField = (field: string, value: string) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+  };
+
+  if (isLoading) {
+    return (
+      <AppLayout>
+        <div className="flex items-center justify-center min-h-[60vh]">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+      </AppLayout>
+    );
+  }
+
+  return (
+    <AppLayout>
+      <div className="max-w-4xl mx-auto space-y-8">
+        <div>
+          <h1 data-testid="text-profile-title" className="text-3xl font-display font-bold text-foreground">Retirement Profile</h1>
+          <p className="text-muted-foreground mt-1">Configure the core data driving your retirement engine.</p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <User size={18} className="text-primary" />
+                  Personal Details
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-bold uppercase text-muted-foreground">Your Age</label>
+                    <input 
+                      data-testid="input-age"
+                      type="number" 
+                      value={formData.age} 
+                      onChange={e => updateField('age', e.target.value)}
+                      className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold uppercase text-muted-foreground">Spouse Age</label>
+                    <input 
+                      data-testid="input-spouse-age"
+                      type="number" 
+                      value={formData.spouseAge} 
+                      onChange={e => updateField('spouseAge', e.target.value)}
+                      className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-bold uppercase text-muted-foreground">Your TRA*</label>
+                    <input 
+                      data-testid="input-target-retirement-age"
+                      type="number" 
+                      value={formData.targetRetirementAge} 
+                      onChange={e => updateField('targetRetirementAge', e.target.value)}
+                      className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold uppercase text-muted-foreground">Spouse TRA*</label>
+                    <input 
+                      data-testid="input-spouse-target-retirement-age"
+                      type="number" 
+                      value={formData.spouseTargetRetirementAge} 
+                      onChange={e => updateField('spouseTargetRetirementAge', e.target.value)}
+                      className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                    />
+                  </div>
+                </div>
+                <p className="text-[10px] text-muted-foreground italic">*TRA = Target Retirement Age</p>
+                <div>
+                  <label className="text-xs font-bold uppercase text-muted-foreground">Retirement Lifestyle</label>
+                  <select 
+                    data-testid="select-retirement-lifestyle"
+                    value={formData.retirementLifestyle} 
+                    onChange={e => updateField('retirementLifestyle', e.target.value)}
+                    className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                  >
+                    <option value="frugal">Frugal</option>
+                    <option value="comfortable">Comfortable</option>
+                    <option value="luxury">Luxury</option>
+                  </select>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <DollarSign size={18} className="text-emerald-500" />
+                  Income & Cash Flow
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div>
+                  <label className="text-xs font-bold uppercase text-muted-foreground">Current Income</label>
+                  <div className="flex gap-2">
+                    <input 
+                      data-testid="input-current-income"
+                      type="number" 
+                      value={formData.currentIncome} 
+                      onChange={e => updateField('currentIncome', e.target.value)}
+                      placeholder="0"
+                      className="flex-1 p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                    />
+                    <select
+                      data-testid="select-current-income-frequency"
+                      value={formData.currentIncomeFrequency}
+                      onChange={e => updateField('currentIncomeFrequency', e.target.value)}
+                      className="p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary text-sm"
+                    >
+                      <option value="weekly">Weekly</option>
+                      <option value="biweekly">Biweekly</option>
+                      <option value="monthly">Monthly</option>
+                      <option value="yearly">Yearly</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-bold uppercase text-muted-foreground">Spouse Current Income</label>
+                  <div className="flex gap-2">
+                    <input 
+                      data-testid="input-spouse-current-income"
+                      type="number" 
+                      value={formData.spouseCurrentIncome} 
+                      onChange={e => updateField('spouseCurrentIncome', e.target.value)}
+                      placeholder="0"
+                      className="flex-1 p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                    />
+                    <select
+                      data-testid="select-spouse-current-income-frequency"
+                      value={formData.spouseCurrentIncomeFrequency}
+                      onChange={e => updateField('spouseCurrentIncomeFrequency', e.target.value)}
+                      className="p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary text-sm"
+                    >
+                      <option value="weekly">Weekly</option>
+                      <option value="biweekly">Biweekly</option>
+                      <option value="monthly">Monthly</option>
+                      <option value="yearly">Yearly</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-bold uppercase text-muted-foreground">Post-Retirement Monthly Income ($)</label>
+                  <p className="text-[9px] text-muted-foreground mb-1">Pension, part-time work, rental income (not SS)</p>
+                  <input 
+                    data-testid="input-monthly-income"
+                    type="number" 
+                    value={formData.monthlyIncome} 
+                    onChange={e => updateField('monthlyIncome', e.target.value)}
+                    placeholder="0"
+                    className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold uppercase text-muted-foreground">Current Monthly Expenses ($)</label>
+                  <input 
+                    data-testid="input-monthly-expenses"
+                    type="number" 
+                    value={formData.monthlyExpenses} 
+                    onChange={e => updateField('monthlyExpenses', e.target.value)}
+                    placeholder="0"
+                    className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold uppercase text-muted-foreground">Retirement Monthly Expenses ($)</label>
+                  <input 
+                    data-testid="input-monthly-retirement-expenses"
+                    type="number" 
+                    value={formData.monthlyRetirementExpenses} 
+                    onChange={e => updateField('monthlyRetirementExpenses', e.target.value)}
+                    placeholder="Same as current if blank"
+                    className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold uppercase text-muted-foreground">Retirement Cash Buffer (Total Saved)</label>
+                  <input 
+                    data-testid="input-monthly-savings-rate"
+                    type="number" 
+                    value={formData.monthlySavingsRate} 
+                    onChange={e => updateField('monthlySavingsRate', e.target.value)}
+                    placeholder="0"
+                    className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <PiggyBank size={18} className="text-violet-500" />
+                  Retirement Accounts
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div>
+                  <label className="text-xs font-bold uppercase text-muted-foreground flex items-center gap-1.5">
+                    Current Retirement Savings ($)
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button type="button" className="text-muted-foreground/60 hover:text-primary transition-colors" data-testid="button-tooltip-current-retirement-savings">
+                          <HelpCircle className="w-3.5 h-3.5" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="top" className="max-w-[280px] text-xs leading-relaxed">
+                        You can leave this at $0 and manage your own portfolio in the Portfolio section, enter your total portfolio balance here, or use a combination of both.
+                      </TooltipContent>
+                    </Tooltip>
+                  </label>
+                  <input 
+                    data-testid="input-current-retirement-savings"
+                    type="number" 
+                    value={formData.currentRetirementSavings} 
+                    onChange={e => updateField('currentRetirementSavings', e.target.value)}
+                    placeholder="0"
+                    className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                  />
+                  <p className="text-[10px] text-muted-foreground mt-1">401k, IRA, and other retirement-specific accounts</p>
+                </div>
+                <div>
+                  <label className="text-xs font-bold uppercase text-muted-foreground">Monthly 401k / Retirement Contribution ($)</label>
+                  <input 
+                    data-testid="input-monthly-retirement-contribution"
+                    type="number" 
+                    value={formData.monthlyRetirementContribution} 
+                    onChange={e => updateField('monthlyRetirementContribution', e.target.value)}
+                    placeholder="0"
+                    className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                  />
+                  <p className="text-[10px] text-muted-foreground mt-1">Monthly investment into 401k, IRA, etc. — adds to retirement savings each month</p>
+                </div>
+                <div>
+                  <label className="text-xs font-bold uppercase text-muted-foreground">Expected Annual Return (%)</label>
+                  <input 
+                    data-testid="input-expected-annual-return"
+                    type="number" 
+                    step="0.1"
+                    value={formData.expectedAnnualReturn} 
+                    onChange={e => updateField('expectedAnnualReturn', e.target.value)}
+                    placeholder="7"
+                    className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                  />
+                  <p className="text-[10px] text-muted-foreground mt-1">Average annual investment return (default 7%)</p>
+                </div>
+                <div>
+                  <label className="text-xs font-bold uppercase text-muted-foreground">Annual Withdrawal Rate (%)</label>
+                  <input 
+                    data-testid="input-withdrawal-rate"
+                    type="number" 
+                    step="0.1"
+                    value={formData.withdrawalRate} 
+                    onChange={e => updateField('withdrawalRate', e.target.value)}
+                    placeholder="4"
+                    className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                  />
+                  <p className="text-[10px] text-muted-foreground mt-1">Percentage of savings withdrawn annually in retirement (default 4%)</p>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <Home size={18} className="text-orange-500" />
+                  Home & Goals
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div>
+                  <label className="text-xs font-bold uppercase text-muted-foreground">Current Home Value ($)</label>
+                  <input 
+                    data-testid="input-primary-home-value"
+                    type="number" 
+                    value={formData.primaryHomeValue} 
+                    onChange={e => updateField('primaryHomeValue', e.target.value)}
+                    className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold uppercase text-muted-foreground">Primary Financial Goal</label>
+                  <select 
+                    data-testid="select-primary-goal"
+                    value={formData.primaryGoal} 
+                    onChange={e => updateField('primaryGoal', e.target.value)}
+                    className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                  >
+                    <option value="Early Retirement">Early Retirement</option>
+                    <option value="Legacy Building">Legacy Building</option>
+                    <option value="Travel">Travel</option>
+                    <option value="Healthcare Security">Healthcare Security</option>
+                    <option value="Pay off Debt">Pay off Debt</option>
+                  </select>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="md:col-span-2">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <Calendar size={18} className="text-indigo-500" />
+                  Social Security Strategy
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                  <div className="space-y-4">
+                    <h4 className="text-sm font-bold border-b pb-1">You</h4>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-muted-foreground">SS Start Age</label>
+                        <input 
+                          data-testid="input-social-security-start-age"
+                          type="number" 
+                          value={formData.socialSecurityStartAge} 
+                          onChange={e => updateField('socialSecurityStartAge', e.target.value)}
+                          placeholder="62-70"
+                          className="w-full p-2 bg-muted rounded-md border-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-muted-foreground">Est. Monthly Benefit ($)</label>
+                        <input 
+                          data-testid="input-social-security-amount"
+                          type="number" 
+                          value={formData.socialSecurityAmount} 
+                          onChange={e => updateField('socialSecurityAmount', e.target.value)}
+                          className="w-full p-2 bg-muted rounded-md border-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="space-y-4">
+                    <h4 className="text-sm font-bold border-b pb-1">Spouse</h4>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-muted-foreground">SS Start Age</label>
+                        <input 
+                          data-testid="input-spouse-social-security-start-age"
+                          type="number" 
+                          value={formData.spouseSocialSecurityStartAge} 
+                          onChange={e => updateField('spouseSocialSecurityStartAge', e.target.value)}
+                          placeholder="62-70"
+                          className="w-full p-2 bg-muted rounded-md border-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-muted-foreground">Est. Monthly Benefit ($)</label>
+                        <input 
+                          data-testid="input-spouse-social-security-amount"
+                          type="number" 
+                          value={formData.spouseSocialSecurityAmount} 
+                          onChange={e => updateField('spouseSocialSecurityAmount', e.target.value)}
+                          className="w-full p-2 bg-muted rounded-md border-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="md:col-span-2">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <Activity size={18} className="text-teal-500" />
+                  Advanced Planning
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                  <div className="space-y-4">
+                    <h4 className="text-sm font-bold border-b pb-1 flex items-center gap-1.5">
+                      <TrendingUp size={14} />
+                      Inflation
+                    </h4>
+                    <div>
+                      <label className="text-xs font-bold uppercase text-muted-foreground">Assumed Inflation Rate (%)</label>
+                      <input
+                        data-testid="input-inflation-rate"
+                        type="number"
+                        step="0.1"
+                        value={formData.inflationRate}
+                        onChange={e => updateField('inflationRate', e.target.value)}
+                        className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                      />
+                      <p className="text-[10px] text-muted-foreground mt-1">Annual rate at which costs are expected to rise (default 3%)</p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-4">
+                    <h4 className="text-sm font-bold border-b pb-1 flex items-center gap-1.5">
+                      <Heart size={14} />
+                      Healthcare
+                    </h4>
+                    <div>
+                      <label className="text-xs font-bold uppercase text-muted-foreground">Est. Monthly Healthcare Cost ($)</label>
+                      <input
+                        data-testid="input-estimated-healthcare-cost"
+                        type="number"
+                        value={formData.estimatedHealthcareCost}
+                        onChange={e => updateField('estimatedHealthcareCost', e.target.value)}
+                        className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                      />
+                      <p className="text-[10px] text-muted-foreground mt-1">Pre-Medicare gap coverage cost per month</p>
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold uppercase text-muted-foreground">Medicare Eligibility Age</label>
+                      <input
+                        data-testid="input-medicare-eligibility-age"
+                        type="number"
+                        value={formData.medicareEligibilityAge}
+                        onChange={e => updateField('medicareEligibilityAge', e.target.value)}
+                        className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                      />
+                      <p className="text-[10px] text-muted-foreground mt-1">Age when Medicare coverage begins (default 65)</p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-4">
+                    <h4 className="text-sm font-bold border-b pb-1 flex items-center gap-1.5">
+                      <Receipt size={14} />
+                      Taxes
+                    </h4>
+                    <div>
+                      <label className="text-xs font-bold uppercase text-muted-foreground">Effective Tax Rate on Withdrawals (%)</label>
+                      <input
+                        data-testid="input-effective-tax-rate"
+                        type="number"
+                        step="0.1"
+                        value={formData.effectiveTaxRate}
+                        onChange={e => updateField('effectiveTaxRate', e.target.value)}
+                        className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                      />
+                      <p className="text-[10px] text-muted-foreground mt-1">Tax rate applied to retirement withdrawal income (default 15%)</p>
+                    </div>
+                    <div className="flex items-center gap-3 mt-2">
+                      <button
+                        type="button"
+                        data-testid="button-has-roth-accounts"
+                        onClick={() => setFormData(prev => ({ ...prev, hasRothAccounts: !prev.hasRothAccounts }))}
+                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                          formData.hasRothAccounts ? 'bg-primary' : 'bg-muted-foreground/30'
+                        }`}
+                      >
+                        <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                          formData.hasRothAccounts ? 'translate-x-6' : 'translate-x-1'
+                        }`} />
+                      </button>
+                      <label className="text-xs font-bold uppercase text-muted-foreground">Has Roth Accounts</label>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">Roth withdrawals are tax-free, reducing effective tax burden</p>
+                  </div>
+
+                  <div className="space-y-4">
+                    <h4 className="text-sm font-bold border-b pb-1 flex items-center gap-1.5">
+                      <Shield size={14} />
+                      Long-Term Care
+                    </h4>
+                    <div>
+                      <label className="text-xs font-bold uppercase text-muted-foreground">Est. Monthly LTC Cost ($)</label>
+                      <input
+                        data-testid="input-long-term-care-cost"
+                        type="number"
+                        value={formData.longTermCareCost}
+                        onChange={e => updateField('longTermCareCost', e.target.value)}
+                        className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                      />
+                      <p className="text-[10px] text-muted-foreground mt-1">Estimated monthly long-term care cost if needed</p>
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold uppercase text-muted-foreground">LTC Start Age</label>
+                      <input
+                        data-testid="input-long-term-care-start-age"
+                        type="number"
+                        value={formData.longTermCareStartAge}
+                        onChange={e => updateField('longTermCareStartAge', e.target.value)}
+                        className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                      />
+                      <p className="text-[10px] text-muted-foreground mt-1">Age when long-term care costs may begin (default 80)</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-8 space-y-4">
+                  <h4 className="text-sm font-bold border-b pb-1 flex items-center gap-1.5">
+                    <Landmark size={14} />
+                    Legacy & Estate
+                  </h4>
+                  <div className="max-w-md">
+                    <label className="text-xs font-bold uppercase text-muted-foreground">Target Estate / Inheritance Amount ($)</label>
+                    <input
+                      data-testid="input-legacy-goal-amount"
+                      type="number"
+                      value={formData.legacyGoalAmount}
+                      onChange={e => updateField('legacyGoalAmount', e.target.value)}
+                      className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
+                    />
+                    <p className="text-[10px] text-muted-foreground mt-1">Amount you want to leave as inheritance or estate</p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="md:col-span-2">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <Shield size={18} className="text-blue-500" />
+                  Risk Appetite
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div>
+                  <label className="text-xs font-bold uppercase text-muted-foreground">Risk Tolerance Level</label>
+                  <div className="grid grid-cols-3 gap-2 mt-2 max-w-md">
+                    {['Low', 'Medium', 'High'].map(level => (
+                      <button
+                        key={level}
+                        type="button"
+                        data-testid={`button-risk-${level.toLowerCase()}`}
+                        onClick={() => updateField('riskTolerance', level)}
+                        className={`p-2 text-xs font-bold rounded-md border-2 transition-all ${
+                          formData.riskTolerance === level 
+                            ? 'border-primary bg-primary/10 text-primary' 
+                            : 'border-border hover:border-primary/50'
+                        }`}
+                      >
+                        {level}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="flex justify-end pt-4">
+            <button
+              type="submit"
+              data-testid="button-submit-profile"
+              disabled={submitMutation.isPending}
+              className="px-8 py-3 rounded-md font-bold bg-primary text-white shadow-lg shadow-primary/25 hover:shadow-xl hover:-translate-y-0.5 transition-all flex items-center gap-2 disabled:opacity-50"
+            >
+              {submitMutation.isPending ? (
+                <><Loader2 size={18} className="animate-spin" /> Saving Changes...</>
+              ) : (
+                <><Save size={18} /> Update Retirement Engine</>
+              )}
+            </button>
+          </div>
+        </form>
+      </div>
+    </AppLayout>
+  );
+}
