@@ -118,7 +118,11 @@ export default function Intake() {
 
   const handleSubmit = async () => {
     try {
-      const parsed = formSchema.parse(formData);
+      const cleaned: Record<string, any> = {};
+      for (const [key, value] of Object.entries(formData)) {
+        cleaned[key] = value === "" ? undefined : value;
+      }
+      const parsed = formSchema.parse(cleaned);
       await submitMutation.mutateAsync(parsed);
       setLocation("/");
     } catch (e) {
