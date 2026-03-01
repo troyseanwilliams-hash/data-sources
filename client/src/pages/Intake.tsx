@@ -560,13 +560,14 @@ export default function Intake() {
           </button>
 
           <div className="flex items-center gap-3">
-            <a
-              href="/api/logout"
+            <button
+              onClick={handleSkipAndContinueLater}
+              disabled={submitMutation.isPending}
               className="px-5 py-3 rounded-xl font-medium text-muted-foreground hover:text-foreground border border-border hover:border-foreground/20 transition-all text-sm"
-              data-testid="link-exit-intake"
+              data-testid="button-skip-intake"
             >
-              Exit to home page
-            </a>
+              Skip for now
+            </button>
             <button
               onClick={handleNext}
               disabled={submitMutation.isPending}
@@ -578,9 +579,9 @@ export default function Intake() {
             </button>
           </div>
         </div>
-        <p className="text-xs text-muted-foreground text-center mt-4">
-          You can update all of these details later on the <span className="font-semibold text-primary">Profile</span> tab.
-        </p>
+        <a href="/api/logout" className="block text-xs text-muted-foreground hover:text-foreground text-center mt-4 transition-colors" data-testid="link-exit-intake">
+          Not ready? Return to the home page
+        </a>
       </motion.div>
     </div>
   );
