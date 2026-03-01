@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Switch, Route, useLocation, Redirect } from "wouter";
+import { useMemo } from "react";
+import { Switch, Route, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -33,20 +33,18 @@ function LoadingSpinner() {
 function ProtectedRoute({ component: Component, requireIntake = true, requireWelcome = true, skipRedirects = false }: { component: any, requireIntake?: boolean, requireWelcome?: boolean, skipRedirects?: boolean }) {
   const { isAuthenticated, isLoading: authLoading, user } = useAuth();
   const { data: intakeData, isLoading: intakeLoading } = useIntake();
-  const [redirectTo, setRedirectTo] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (authLoading || intakeLoading || !isAuthenticated || skipRedirects) return;
+  const redirectTo = useMemo(() => {
+    if (authLoading || intakeLoading || !isAuthenticated || skipRedirects) return null;
 
     if (requireWelcome && !user?.welcomeCompleted) {
-      setRedirectTo("/welcome");
+      return "/welcome";
     } else if (requireIntake && !intakeData) {
-      setRedirectTo("/intake");
+      return "/intake";
     } else if (!requireIntake && intakeData) {
-      setRedirectTo("/");
-    } else {
-      setRedirectTo(null);
+      return "/";
     }
+    return null;
   }, [authLoading, intakeLoading, isAuthenticated, skipRedirects, requireWelcome, requireIntake, user?.welcomeCompleted, intakeData]);
 
   if (authLoading || (isAuthenticated && intakeLoading)) {
@@ -55,7 +53,7 @@ function ProtectedRoute({ component: Component, requireIntake = true, requireWel
 
   if (!isAuthenticated) {
     window.location.href = "/api/login";
-    return null;
+    return <LoadingSpinner />;
   }
 
   if (skipRedirects) {
