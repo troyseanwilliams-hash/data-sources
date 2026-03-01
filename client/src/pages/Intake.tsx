@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { useSubmitIntake } from "@/hooks/use-finance";
-import { ArrowRight, Sparkles, CheckCircle2, HelpCircle, TrendingUp, HeartPulse, Receipt, ShieldCheck, Landmark } from "lucide-react";
+import { ArrowRight, Sparkles, CheckCircle2, HelpCircle, TrendingUp, HeartPulse, Receipt, ShieldCheck, Landmark, LogOut } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { z } from "zod";
 
@@ -513,14 +513,24 @@ export default function Intake() {
         transition={{ duration: 0.5 }}
         className="w-full max-w-2xl glass-panel rounded-3xl p-8 md:p-12 relative z-10"
       >
-        <div className="flex items-center gap-4 mb-12">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-primary to-indigo-500 flex items-center justify-center text-white shadow-lg">
-            <Sparkles size={24} />
+        <div className="flex items-center justify-between mb-12">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-primary to-indigo-500 flex items-center justify-center text-white shadow-lg">
+              <Sparkles size={24} />
+            </div>
+            <div>
+              <h1 className="text-xl font-display font-bold text-foreground leading-none">Retirement Planner</h1>
+              <p className="text-muted-foreground text-xs uppercase tracking-widest mt-1">Profile Setup</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl font-display font-bold text-foreground leading-none">Retirement Planner</h1>
-            <p className="text-muted-foreground text-xs uppercase tracking-widest mt-1">Profile Setup</p>
-          </div>
+          <a
+            href="/api/logout"
+            className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+            data-testid="link-intake-logout"
+          >
+            <LogOut size={16} />
+            <span className="hidden sm:inline">Log out</span>
+          </a>
         </div>
 
         <div className="mb-12">

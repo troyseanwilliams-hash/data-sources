@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowRight, Smartphone, Mail, Shield, User } from "lucide-react";
+import { ArrowRight, Smartphone, Mail, Shield, User, LogOut } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -69,6 +69,16 @@ export default function Welcome() {
       <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-indigo-500/20 blur-[120px] rounded-full pointer-events-none" />
 
       <div className="relative z-10 w-full max-w-md">
+        <div className="flex justify-end mb-4">
+          <a
+            href="/api/logout"
+            className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+            data-testid="link-welcome-logout"
+          >
+            <LogOut size={16} />
+            Log out
+          </a>
+        </div>
         <div className="text-center mb-8">
           <div className="flex items-center justify-center gap-2 mb-4">
             <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-primary to-indigo-500 shadow-lg shadow-primary/30 flex items-center justify-center text-white font-bold text-2xl font-display">
