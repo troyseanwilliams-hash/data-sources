@@ -96,7 +96,7 @@ export default function Welcome() {
                   <User className="w-4 h-4 text-muted-foreground" />
                   Salutation
                 </Label>
-                <Select value={salutation || undefined} onValueChange={setSalutation}>
+                <Select value={salutation} onValueChange={setSalutation}>
                   <SelectTrigger id="salutation" data-testid="select-salutation">
                     <SelectValue placeholder="Select..." />
                   </SelectTrigger>
