@@ -579,7 +579,10 @@ export default function Intake() {
             </button>
           </div>
         </div>
-        <a href="/api/logout" className="block text-xs text-muted-foreground hover:text-foreground text-center mt-4 transition-colors" data-testid="link-exit-intake">
+        <p className="text-xs text-muted-foreground text-center mt-4">
+          You can update all of these details later on the <span className="font-semibold text-primary">Profile</span> tab.
+        </p>
+        <a href="/api/logout" className="block text-xs text-muted-foreground hover:text-foreground text-center mt-2 transition-colors" data-testid="link-exit-intake">
           Not ready? Return to the home page
         </a>
       </motion.div>
