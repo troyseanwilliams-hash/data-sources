@@ -560,14 +560,13 @@ export default function Intake() {
           </button>
 
           <div className="flex items-center gap-3">
-            <button
-              onClick={handleSkipAndContinueLater}
-              disabled={submitMutation.isPending}
+            <a
+              href="/api/logout"
               className="px-5 py-3 rounded-xl font-medium text-muted-foreground hover:text-foreground border border-border hover:border-foreground/20 transition-all text-sm"
-              data-testid="button-skip-intake"
+              data-testid="link-exit-intake"
             >
-              Skip for now
-            </button>
+              Exit to home page
+            </a>
             <button
               onClick={handleNext}
               disabled={submitMutation.isPending}

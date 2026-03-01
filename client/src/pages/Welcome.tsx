@@ -222,6 +222,13 @@ export default function Welcome() {
         <p className="text-center text-xs text-muted-foreground mt-6">
           GlidePathway never sells your personal information.
         </p>
+        <a
+          href="/api/logout"
+          className="block text-center text-sm text-muted-foreground hover:text-foreground transition-colors mt-4"
+          data-testid="link-welcome-exit"
+        >
+          Exit to home page
+        </a>
       </div>
     </div>
   );
