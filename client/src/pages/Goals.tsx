@@ -138,7 +138,7 @@ export default function Goals() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <Card className="md:col-span-2 border-primary/20 bg-primary/5 shadow-none overflow-hidden relative">
+          <Card className="md:col-span-2 border-primary/20 bg-primary/5 shadow-none overflow-hidden relative order-2 md:order-1">
             <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
               <Target size={120} className="text-primary" />
             </div>
@@ -182,7 +182,7 @@ export default function Goals() {
             </CardContent>
           </Card>
 
-          <div className="space-y-4">
+          <div className="space-y-4 order-1 md:order-2">
             <h2 className="font-bold text-foreground px-1">All Goals</h2>
             {goals.map(goal => {
               const isActive = goal.id === activeGoalId;
