@@ -66,14 +66,14 @@ export async function setupAuth(app: Express) {
       const trimmedPassword = password.trim();
 
       const user = await authStorage.getUserByEmail(trimmedEmail);
+      console.log("[login] lookup result:", { found: !!user, hasPassword: !!user?.password, userId: user?.id });
       if (!user || !user.password) {
-        console.log("[login] user not found for:", trimmedEmail);
         return res.status(401).json({ message: "Invalid email or password" });
       }
 
       const valid = await authStorage.verifyPassword(trimmedPassword, user.password);
+      console.log("[login] password check:", { valid, inputLen: trimmedPassword.length, hashLen: user.password.length });
       if (!valid) {
-        console.log("[login] password mismatch for:", trimmedEmail, "inputLen:", trimmedPassword.length);
         return res.status(401).json({ message: "Invalid email or password" });
       }
 
