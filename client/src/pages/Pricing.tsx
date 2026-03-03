@@ -1,6 +1,6 @@
 import { Link } from "wouter";
 import { Check, Crown, Sparkles, ArrowLeft, Zap, Shield } from "lucide-react";
-import logoImg from "@assets/Copilot_20260302_225547_1772510245743.png";
+import logoIcon from "@assets/glidepathway-logo-icon.png";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,8 +44,9 @@ export default function Pricing() {
   return (
     <div className="min-h-screen bg-background">
       <header className="h-16 border-b border-border/50 bg-background/80 backdrop-blur-md flex items-center justify-between px-6 sticky top-0 z-50">
-        <Link href="/" className="flex items-center" data-testid="link-home-brand">
-          <img src={logoImg} alt="GlidePathway" className="h-10 object-contain" />
+        <Link href="/" className="flex items-center gap-2" data-testid="link-home-brand">
+          <img src={logoIcon} alt="" className="h-8 w-8 object-contain" />
+          <span className="font-display font-bold text-lg tracking-tight"><span className="text-primary">Glide</span><span className="text-orange-500">Pathway</span></span>
         </Link>
         <div className="flex items-center gap-3">
           <button

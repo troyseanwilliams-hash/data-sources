@@ -10,7 +10,7 @@ import {
   BadgeDollarSign,
   LogOut,
 } from "lucide-react";
-import logoImg from "@assets/Copilot_20260302_225547_1772510245743.png";
+import logoIcon from "@assets/glidepathway-logo-icon.png";
 import {
   UserCircle,
   Bell,
@@ -42,8 +42,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
       {/* Top Navigation */}
       <header className="h-16 border-b border-border/50 bg-background/80 backdrop-blur-md flex items-center justify-between px-6 shrink-0 z-50">
         <div className="flex items-center gap-8">
-          <Link href="/" className="flex items-center">
-            <img src={logoImg} alt="GlidePathway" className="h-10 object-contain" />
+          <Link href="/" className="flex items-center gap-2">
+            <img src={logoIcon} alt="" className="h-8 w-8 object-contain" />
+            <span className="font-display font-bold text-lg tracking-tight"><span className="text-primary">Glide</span><span className="text-orange-500">Pathway</span></span>
           </Link>
 
           <div className="hidden md:flex items-center bg-muted/50 rounded-full px-4 py-1.5 border border-border/50 w-64">

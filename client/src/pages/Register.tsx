@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "@/components/ThemeProvider";
 import { Sun, Moon, Eye, EyeOff, Loader2 } from "lucide-react";
-import logoImg from "@assets/Copilot_20260302_225547_1772510245743.png";
+import logoIcon from "@assets/glidepathway-logo-icon.png";
 
 export default function Register() {
   const [, setLocation] = useLocation();
@@ -63,8 +63,9 @@ export default function Register() {
       <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-indigo-500/20 blur-[120px] rounded-full pointer-events-none" />
 
       <header className="container mx-auto px-6 py-6 flex items-center justify-between relative z-10">
-        <Link href="/" className="flex items-center">
-          <img src={logoImg} alt="GlidePathway" className="h-12 object-contain" />
+        <Link href="/" className="flex items-center gap-2">
+          <img src={logoIcon} alt="" className="h-10 w-10 object-contain" />
+          <span className="font-display font-bold text-2xl tracking-tight"><span className="text-primary">Glide</span><span className="text-orange-500">Pathway</span></span>
         </Link>
         <button
           onClick={toggleTheme}
