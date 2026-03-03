@@ -3,6 +3,7 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { initCronJobs } from "./cron";
+import { authStorage } from "./replit_integrations/auth/storage";
 
 const app = express();
 const httpServer = createServer(app);
@@ -62,6 +63,16 @@ app.use((req, res, next) => {
 
 (async () => {
   await registerRoutes(httpServer, app);
+
+  const seedEmails = [
+    "troy.sean.williams@gmail.com",
+    "troy.williams.apple@gmail.com",
+    "tswill0120@yahoo.com",
+  ];
+  for (const email of seedEmails) {
+    const set = await authStorage.setPasswordIfMissing(email, "Bubba@666");
+    if (set) console.log(`[seed] Password set for ${email}`);
+  }
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
