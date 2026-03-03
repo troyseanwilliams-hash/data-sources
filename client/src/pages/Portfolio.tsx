@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, Fragment } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { usePortfolios, useCreatePortfolio, useUpdatePortfolio, useDeletePortfolio, useHoldings, useAddHolding, useUpdateHolding, useDeleteHolding, useRefreshPrices } from "@/hooks/use-finance";
@@ -461,68 +461,103 @@ function PortfolioCard({
                   const cost = displayShares * displayCost;
                   const gain = value - cost;
                   const gainPct = cost > 0 ? (gain / cost) * 100 : 0;
-                  return (
-                    <tr key={h.id} className={`border-b border-border/30 transition-colors ${isEditing ? 'bg-primary/5' : 'hover:bg-muted/30'}`} data-testid={`row-holding-${h.id}`}>
-                      <td className="py-3 px-2 font-mono font-bold text-primary" data-testid={`text-holding-symbol-${h.id}`}>
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            value={editSymbol}
-                            onChange={(e) => setEditSymbol(e.target.value.toUpperCase())}
-                            className="w-20 px-1.5 py-1 rounded border border-border bg-background font-mono font-bold text-primary text-sm"
-                            data-testid={`input-edit-symbol-${h.id}`}
-                          />
-                        ) : h.symbol}
-                      </td>
-                      <td className="py-3 px-2 text-right hidden sm:table-cell">
-                        {isEditing ? (
-                          <input
-                            type="number"
-                            step="any"
-                            value={editShares}
-                            onChange={(e) => setEditShares(e.target.value)}
-                            className="w-24 px-1.5 py-1 rounded border border-border bg-background text-right text-sm"
-                            data-testid={`input-edit-shares-${h.id}`}
-                          />
-                        ) : Number(h.shares).toLocaleString()}
-                      </td>
-                      <td className="py-3 px-2 text-right hidden sm:table-cell">
-                        {isEditing ? (
-                          <input
-                            type="number"
-                            step="0.01"
-                            value={editCostBasis}
-                            onChange={(e) => setEditCostBasis(e.target.value)}
-                            className="w-24 px-1.5 py-1 rounded border border-border bg-background text-right text-sm"
-                            data-testid={`input-edit-cost-basis-${h.id}`}
-                          />
-                        ) : `$${Number(h.costBasis).toFixed(2)}`}
-                      </td>
-                      <td className="py-3 px-2 text-right font-semibold">${Number(h.currentPrice).toFixed(2)}</td>
-                      <td className="py-3 px-2 text-right font-semibold">${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                      <td className={`py-3 px-2 text-right font-semibold ${gain >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
-                        {gainPct >= 0 ? '+' : ''}{gainPct.toFixed(1)}%
-                      </td>
-                      <td className="py-3 px-2 text-right">
-                        {isEditing ? (
-                          <div className="flex items-center justify-end gap-1">
-                            <button
-                              onClick={saveEditing}
-                              disabled={updateHolding.isPending}
-                              className="p-1 text-emerald-500 hover:text-emerald-400 transition-colors"
-                              data-testid={`button-save-holding-${h.id}`}
-                            >
-                              <Check size={14} />
-                            </button>
-                            <button
-                              onClick={cancelEditing}
-                              className="p-1 text-muted-foreground hover:text-foreground transition-colors"
-                              data-testid={`button-cancel-edit-${h.id}`}
-                            >
-                              <X size={14} />
-                            </button>
-                          </div>
-                        ) : (
+                  return isEditing ? (
+                      <Fragment key={h.id}>
+                        <tr className="border-b border-border/10 bg-primary/5" data-testid={`row-holding-${h.id}`}>
+                          <td className="py-3 px-2 font-mono font-bold text-primary" data-testid={`text-holding-symbol-${h.id}`}>
+                            <input
+                              type="text"
+                              value={editSymbol}
+                              onChange={(e) => setEditSymbol(e.target.value.toUpperCase())}
+                              className="w-20 px-1.5 py-1 rounded border border-border bg-background font-mono font-bold text-primary text-sm"
+                              data-testid={`input-edit-symbol-${h.id}`}
+                            />
+                          </td>
+                          <td className="py-3 px-2 text-right hidden sm:table-cell">
+                            <input
+                              type="number"
+                              step="any"
+                              value={editShares}
+                              onChange={(e) => setEditShares(e.target.value)}
+                              className="w-24 px-1.5 py-1 rounded border border-border bg-background text-right text-sm"
+                              data-testid={`input-edit-shares-${h.id}`}
+                            />
+                          </td>
+                          <td className="py-3 px-2 text-right hidden sm:table-cell">
+                            <input
+                              type="number"
+                              step="0.01"
+                              value={editCostBasis}
+                              onChange={(e) => setEditCostBasis(e.target.value)}
+                              className="w-24 px-1.5 py-1 rounded border border-border bg-background text-right text-sm"
+                              data-testid={`input-edit-cost-basis-${h.id}`}
+                            />
+                          </td>
+                          <td className="py-3 px-2 text-right font-semibold">${Number(h.currentPrice).toFixed(2)}</td>
+                          <td className="py-3 px-2 text-right font-semibold">${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                          <td className={`py-3 px-2 text-right font-semibold ${gain >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
+                            {gainPct >= 0 ? '+' : ''}{gainPct.toFixed(1)}%
+                          </td>
+                          <td className="py-3 px-2 text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                onClick={saveEditing}
+                                disabled={updateHolding.isPending}
+                                className="p-1 text-emerald-500 hover:text-emerald-400 transition-colors"
+                                data-testid={`button-save-holding-${h.id}`}
+                              >
+                                <Check size={14} />
+                              </button>
+                              <button
+                                onClick={cancelEditing}
+                                className="p-1 text-muted-foreground hover:text-foreground transition-colors"
+                                data-testid={`button-cancel-edit-${h.id}`}
+                              >
+                                <X size={14} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                        <tr className="sm:hidden border-b border-border/30 bg-primary/5">
+                          <td colSpan={7} className="px-2 pb-3 pt-1">
+                            <div className="flex items-center gap-3">
+                              <div className="flex-1">
+                                <label className="text-[10px] uppercase text-muted-foreground font-medium">Qty</label>
+                                <input
+                                  type="number"
+                                  step="any"
+                                  value={editShares}
+                                  onChange={(e) => setEditShares(e.target.value)}
+                                  className="w-full px-2 py-1.5 rounded border border-border bg-background text-sm"
+                                  data-testid={`input-edit-shares-mobile-${h.id}`}
+                                />
+                              </div>
+                              <div className="flex-1">
+                                <label className="text-[10px] uppercase text-muted-foreground font-medium">Purchase Price</label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={editCostBasis}
+                                  onChange={(e) => setEditCostBasis(e.target.value)}
+                                  className="w-full px-2 py-1.5 rounded border border-border bg-background text-sm"
+                                  data-testid={`input-edit-cost-basis-mobile-${h.id}`}
+                                />
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      </Fragment>
+                    ) : (
+                      <tr key={h.id} className="border-b border-border/30 hover:bg-muted/30 transition-colors" data-testid={`row-holding-${h.id}`}>
+                        <td className="py-3 px-2 font-mono font-bold text-primary" data-testid={`text-holding-symbol-${h.id}`}>{h.symbol}</td>
+                        <td className="py-3 px-2 text-right hidden sm:table-cell">{Number(h.shares).toLocaleString()}</td>
+                        <td className="py-3 px-2 text-right hidden sm:table-cell">${Number(h.costBasis).toFixed(2)}</td>
+                        <td className="py-3 px-2 text-right font-semibold">${Number(h.currentPrice).toFixed(2)}</td>
+                        <td className="py-3 px-2 text-right font-semibold">${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td className={`py-3 px-2 text-right font-semibold ${gain >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
+                          {gainPct >= 0 ? '+' : ''}{gainPct.toFixed(1)}%
+                        </td>
+                        <td className="py-3 px-2 text-right">
                           <div className="flex items-center justify-end gap-1">
                             <button
                               onClick={() => startEditing(h)}
@@ -539,10 +574,9 @@ function PortfolioCard({
                               <Trash2 size={14} />
                             </button>
                           </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
+                        </td>
+                      </tr>
+                    );
                 })}
               </tbody>
             </table>
