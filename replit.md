@@ -7,13 +7,13 @@ GlidePathway is a personal finance and retirement planning web application. It h
 - **Frontend**: React + Vite + TypeScript, styled with Tailwind CSS + shadcn/ui
 - **Backend**: Express.js (Node.js) serving both API and frontend
 - **Database**: PostgreSQL via Drizzle ORM
-- **Authentication**: Replit Auth (OIDC via openid-client + passport)
+- **Authentication**: Custom email/password auth (bcryptjs + express-session + PostgreSQL session store)
 - **AI**: OpenAI via Replit AI Integrations (AI_INTEGRATIONS_OPENAI_API_KEY)
 - **Stock Data**: Finnhub API (FINNHUB_API_KEY) with Yahoo Finance fallback
 
 ## Key Files
 - `shared/schema.ts` - All DB table definitions (assets, debts, subscriptions, intakeForms, portfolios, portfolioHoldings) + re-exports from models/
-- `shared/models/auth.ts` - Users and sessions tables (required for Replit Auth)
+- `shared/models/auth.ts` - Users table (with password hash) and sessions table
 - `shared/models/chat.ts` - Conversations and messages tables
 - `shared/routes.ts` - API contract with typed endpoints
 - `server/routes.ts` - All Express route handlers
@@ -21,12 +21,14 @@ GlidePathway is a personal finance and retirement planning web application. It h
 - `server/services/stockPrice.ts` - Finnhub + Yahoo Finance price fetching
 - `server/services/assetComposition.ts` - OpenAI sector composition with 24hr cache
 - `server/cron.ts` - node-cron job updating one stock symbol per minute
-- `server/replit_integrations/auth/` - Replit Auth setup (OIDC, sessions, passport)
+- `server/replit_integrations/auth/` - Email/password auth (login, register, session management)
+- `client/src/pages/Login.tsx` - Login page with email/password form
+- `client/src/pages/Register.tsx` - Registration page with email/password form
 - `client/src/App.tsx` - Frontend routing with ProtectedRoute guards
 - `client/src/index.css` - Full theme (light/dark CSS vars, glass-panel, ticker animation)
 
 ## Auth Flow
-Landing -> Login (Replit Auth OIDC) -> Welcome Form -> Intake Wizard (7 steps) -> Dashboard
+Landing -> /login or /register (email + password) -> Welcome Form -> Intake Wizard (7 steps) -> Dashboard
 
 ## Sidebar Nav Order
 Overview, Portfolio, Goals, Retirement, Assets, Debts, Profile, Pricing

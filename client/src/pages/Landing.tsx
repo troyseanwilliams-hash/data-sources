@@ -27,15 +27,15 @@ export default function Landing() {
           >
             {theme === "dark" ? <Sun size={20} /> : <Moon size={20} />}
           </button>
-          <a href="/api/login" className="hidden md:block text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">
+          <Link href="/login" className="hidden md:block text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">
             Log In
-          </a>
-          <a 
-            href="/api/login" 
+          </Link>
+          <Link
+            href="/register"
             className="px-5 py-2.5 rounded-full text-sm font-semibold bg-primary text-primary-foreground shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30 hover:-translate-y-0.5 transition-all duration-200"
           >
             Get Started
-          </a>
+          </Link>
         </div>
       </header>
 
@@ -75,13 +75,13 @@ export default function Landing() {
           transition={{ duration: 0.5, delay: 0.3 }}
           className="mt-10 flex flex-col sm:flex-row items-center gap-4"
         >
-          <a 
-            href="/api/login"
+          <Link
+            href="/register"
             className="w-full sm:w-auto px-8 py-4 rounded-full text-base font-semibold bg-foreground text-background shadow-xl hover:bg-foreground/90 hover:scale-105 transition-all duration-300 flex items-center justify-center gap-2 group"
           >
             Start Your Journey
             <ArrowRight size={18} className="group-hover:translate-x-1 transition-transform" />
-          </a>
+          </Link>
         </motion.div>
 
         <motion.div 

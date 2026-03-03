@@ -525,8 +525,9 @@ export default function Intake() {
           </div>
           <a
             href="/api/logout"
-            className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+            className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             data-testid="link-intake-logout"
+            onClick={(e) => { e.preventDefault(); fetch("/api/logout", { method: "POST", credentials: "include" }).finally(() => { window.location.href = "/login"; }); }}
           >
             <LogOut size={16} />
             <span className="hidden sm:inline">Log out</span>
@@ -592,7 +593,9 @@ export default function Intake() {
         <p className="text-xs text-muted-foreground text-center mt-4">
           You can update all of these details later on the <span className="font-semibold text-primary">Profile</span> tab.
         </p>
-        <a href="/api/logout" className="block text-xs text-muted-foreground hover:text-foreground text-center mt-2 transition-colors" data-testid="link-exit-intake">
+        <a href="/api/logout" className="block text-xs text-muted-foreground hover:text-foreground text-center mt-2 transition-colors cursor-pointer" data-testid="link-exit-intake"
+          onClick={(e) => { e.preventDefault(); fetch("/api/logout", { method: "POST", credentials: "include" }).finally(() => { window.location.href = "/login"; }); }}
+        >
           Not ready? Return to the home page
         </a>
       </motion.div>

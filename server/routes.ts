@@ -611,7 +611,8 @@ IMPORTANT GUIDELINES:
         emailOptIn: input.emailOptIn,
         welcomeCompleted: true,
       });
-      res.json(user);
+      const { password: _, ...safeUser } = user;
+      res.json(safeUser);
     } catch (e: any) {
       res.status(400).json({ message: e.message });
     }

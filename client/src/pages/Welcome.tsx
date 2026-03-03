@@ -72,8 +72,9 @@ export default function Welcome() {
         <div className="flex justify-end mb-4">
           <a
             href="/api/logout"
-            className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+            className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             data-testid="link-welcome-logout"
+            onClick={(e) => { e.preventDefault(); fetch("/api/logout", { method: "POST", credentials: "include" }).finally(() => { window.location.href = "/login"; }); }}
           >
             <LogOut size={16} />
             Log out
@@ -234,8 +235,9 @@ export default function Welcome() {
         </p>
         <a
           href="/api/logout"
-          className="block text-center text-sm text-muted-foreground hover:text-foreground transition-colors mt-4"
+          className="block text-center text-sm text-muted-foreground hover:text-foreground transition-colors mt-4 cursor-pointer"
           data-testid="link-welcome-exit"
+          onClick={(e) => { e.preventDefault(); fetch("/api/logout", { method: "POST", credentials: "include" }).finally(() => { window.location.href = "/login"; }); }}
         >
           Exit to home page
         </a>

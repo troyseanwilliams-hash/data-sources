@@ -9,6 +9,8 @@ import { useAuth } from "@/hooks/use-auth";
 import { useIntake } from "@/hooks/use-finance";
 
 import Landing from "./pages/Landing";
+import Login from "./pages/Login";
+import Register from "./pages/Register";
 import Welcome from "./pages/Welcome";
 import Intake from "./pages/Intake";
 import Dashboard from "./pages/Dashboard";
@@ -52,8 +54,7 @@ function ProtectedRoute({ component: Component, requireIntake = true, requireWel
   }
 
   if (!isAuthenticated) {
-    window.location.href = "/api/login";
-    return <LoadingSpinner />;
+    return <Redirect to="/login" />;
   }
 
   if (skipRedirects) {
@@ -78,6 +79,14 @@ function Router() {
     <Switch>
       <Route path="/">
         {isAuthenticated ? <ProtectedRoute component={Dashboard} /> : <Landing />}
+      </Route>
+
+      <Route path="/login">
+        {isAuthenticated ? <Redirect to="/" /> : <Login />}
+      </Route>
+
+      <Route path="/register">
+        {isAuthenticated ? <Redirect to="/" /> : <Register />}
       </Route>
 
       <Route path="/welcome">

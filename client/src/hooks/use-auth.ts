@@ -17,10 +17,6 @@ async function fetchUser(): Promise<User | null> {
   return response.json();
 }
 
-async function logout(): Promise<void> {
-  window.location.href = "/api/logout";
-}
-
 export function useAuth() {
   const queryClient = useQueryClient();
   const { data: user, isLoading } = useQuery<User | null>({
@@ -30,9 +26,12 @@ export function useAuth() {
     staleTime: 0,
   });
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/logout", { method: "POST", credentials: "include" });
+    } catch {}
     queryClient.clear();
-    window.location.href = "/api/logout";
+    window.location.href = "/login";
   };
 
   return {
