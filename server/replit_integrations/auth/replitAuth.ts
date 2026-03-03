@@ -57,17 +57,23 @@ export async function setupAuth(app: Express) {
   app.post("/api/auth/login", async (req, res) => {
     try {
       const { email, password } = req.body;
+      console.log("[login] attempt:", { email: email || "(empty)", passwordLength: password?.length || 0, bodyKeys: Object.keys(req.body) });
       if (!email || !password) {
         return res.status(400).json({ message: "Email and password are required" });
       }
 
-      const user = await authStorage.getUserByEmail(email);
+      const trimmedEmail = email.trim();
+      const trimmedPassword = password.trim();
+
+      const user = await authStorage.getUserByEmail(trimmedEmail);
       if (!user || !user.password) {
+        console.log("[login] user not found for:", trimmedEmail);
         return res.status(401).json({ message: "Invalid email or password" });
       }
 
-      const valid = await authStorage.verifyPassword(password, user.password);
+      const valid = await authStorage.verifyPassword(trimmedPassword, user.password);
       if (!valid) {
+        console.log("[login] password mismatch for:", trimmedEmail, "inputLen:", trimmedPassword.length);
         return res.status(401).json({ message: "Invalid email or password" });
       }
 
