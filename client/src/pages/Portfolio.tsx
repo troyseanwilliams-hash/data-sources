@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { usePortfolios, useCreatePortfolio, useUpdatePortfolio, useDeletePortfolio, useHoldings, useAddHolding, useDeleteHolding, useRefreshPrices } from "@/hooks/use-finance";
+import { usePortfolios, useCreatePortfolio, useUpdatePortfolio, useDeletePortfolio, useHoldings, useAddHolding, useUpdateHolding, useDeleteHolding, useRefreshPrices } from "@/hooks/use-finance";
 import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Briefcase, Plus, Trash2, RefreshCw, TrendingUp, TrendingDown, Eye, DollarSign, ToggleLeft, ToggleRight, HelpCircle, Sparkles, Shield, BarChart3, Loader2, ChevronDown } from "lucide-react";
+import { Briefcase, Plus, Trash2, RefreshCw, TrendingUp, TrendingDown, Eye, DollarSign, ToggleLeft, ToggleRight, HelpCircle, Sparkles, Shield, BarChart3, Loader2, ChevronDown, Pencil, Check, X } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const TAX_TYPE_LABELS: Record<string, string> = {
@@ -196,16 +196,48 @@ function PortfolioCard({
 }) {
   const { data: holdings = [], isLoading } = useHoldings(portfolio.id);
   const addHolding = useAddHolding();
+  const updateHolding = useUpdateHolding();
   const deleteHolding = useDeleteHolding();
   const { toast } = useToast();
 
   const [symbol, setSymbol] = useState("");
   const [shares, setShares] = useState("");
   const [costBasis, setCostBasis] = useState("");
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editSymbol, setEditSymbol] = useState("");
+  const [editShares, setEditShares] = useState("");
+  const [editCostBasis, setEditCostBasis] = useState("");
   const [analysis, setAnalysis] = useState<any>(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [analysisOpen, setAnalysisOpen] = useState(true);
+
+  const startEditing = (h: any) => {
+    setEditingId(h.id);
+    setEditSymbol(h.symbol);
+    setEditShares(String(Number(h.shares)));
+    setEditCostBasis(String(Number(h.costBasis)));
+  };
+
+  const cancelEditing = () => {
+    setEditingId(null);
+  };
+
+  const saveEditing = () => {
+    if (!editSymbol.trim() || !editShares || !editCostBasis) return;
+    updateHolding.mutate(
+      { id: editingId!, symbol: editSymbol.trim().toUpperCase(), shares: editShares, costBasis: editCostBasis },
+      {
+        onSuccess: () => {
+          toast({ title: `Updated ${editSymbol.toUpperCase()}` });
+          setEditingId(null);
+        },
+        onError: (err: any) => {
+          toast({ title: "Update failed", description: err?.message || "Please try again", variant: "destructive" });
+        },
+      }
+    );
+  };
 
   const handleAnalyze = async () => {
     setAnalysisLoading(true);
@@ -422,28 +454,92 @@ function PortfolioCard({
               </thead>
               <tbody>
                 {holdings.map((h: any) => {
-                  const value = Number(h.shares) * Number(h.currentPrice);
-                  const cost = Number(h.shares) * Number(h.costBasis);
+                  const isEditing = editingId === h.id;
+                  const displayShares = isEditing ? Number(editShares) : Number(h.shares);
+                  const displayCost = isEditing ? Number(editCostBasis) : Number(h.costBasis);
+                  const value = displayShares * Number(h.currentPrice);
+                  const cost = displayShares * displayCost;
                   const gain = value - cost;
                   const gainPct = cost > 0 ? (gain / cost) * 100 : 0;
                   return (
-                    <tr key={h.id} className="border-b border-border/30 hover:bg-muted/30 transition-colors" data-testid={`row-holding-${h.id}`}>
-                      <td className="py-3 px-2 font-mono font-bold text-primary" data-testid={`text-holding-symbol-${h.id}`}>{h.symbol}</td>
-                      <td className="py-3 px-2 text-right hidden sm:table-cell">{Number(h.shares).toLocaleString()}</td>
-                      <td className="py-3 px-2 text-right hidden sm:table-cell">${Number(h.costBasis).toFixed(2)}</td>
+                    <tr key={h.id} className={`border-b border-border/30 transition-colors ${isEditing ? 'bg-primary/5' : 'hover:bg-muted/30'}`} data-testid={`row-holding-${h.id}`}>
+                      <td className="py-3 px-2 font-mono font-bold text-primary" data-testid={`text-holding-symbol-${h.id}`}>
+                        {isEditing ? (
+                          <input
+                            type="text"
+                            value={editSymbol}
+                            onChange={(e) => setEditSymbol(e.target.value.toUpperCase())}
+                            className="w-20 px-1.5 py-1 rounded border border-border bg-background font-mono font-bold text-primary text-sm"
+                            data-testid={`input-edit-symbol-${h.id}`}
+                          />
+                        ) : h.symbol}
+                      </td>
+                      <td className="py-3 px-2 text-right hidden sm:table-cell">
+                        {isEditing ? (
+                          <input
+                            type="number"
+                            step="any"
+                            value={editShares}
+                            onChange={(e) => setEditShares(e.target.value)}
+                            className="w-24 px-1.5 py-1 rounded border border-border bg-background text-right text-sm"
+                            data-testid={`input-edit-shares-${h.id}`}
+                          />
+                        ) : Number(h.shares).toLocaleString()}
+                      </td>
+                      <td className="py-3 px-2 text-right hidden sm:table-cell">
+                        {isEditing ? (
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={editCostBasis}
+                            onChange={(e) => setEditCostBasis(e.target.value)}
+                            className="w-24 px-1.5 py-1 rounded border border-border bg-background text-right text-sm"
+                            data-testid={`input-edit-cost-basis-${h.id}`}
+                          />
+                        ) : `$${Number(h.costBasis).toFixed(2)}`}
+                      </td>
                       <td className="py-3 px-2 text-right font-semibold">${Number(h.currentPrice).toFixed(2)}</td>
                       <td className="py-3 px-2 text-right font-semibold">${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                       <td className={`py-3 px-2 text-right font-semibold ${gain >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
                         {gainPct >= 0 ? '+' : ''}{gainPct.toFixed(1)}%
                       </td>
                       <td className="py-3 px-2 text-right">
-                        <button
-                          onClick={() => deleteHolding.mutate(h.id, { onSuccess: () => toast({ title: `Removed ${h.symbol}` }) })}
-                          className="p-1 text-muted-foreground hover:text-destructive transition-colors"
-                          data-testid={`button-delete-holding-${h.id}`}
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        {isEditing ? (
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              onClick={saveEditing}
+                              disabled={updateHolding.isPending}
+                              className="p-1 text-emerald-500 hover:text-emerald-400 transition-colors"
+                              data-testid={`button-save-holding-${h.id}`}
+                            >
+                              <Check size={14} />
+                            </button>
+                            <button
+                              onClick={cancelEditing}
+                              className="p-1 text-muted-foreground hover:text-foreground transition-colors"
+                              data-testid={`button-cancel-edit-${h.id}`}
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              onClick={() => startEditing(h)}
+                              className="p-1 text-muted-foreground hover:text-primary transition-colors"
+                              data-testid={`button-edit-holding-${h.id}`}
+                            >
+                              <Pencil size={14} />
+                            </button>
+                            <button
+                              onClick={() => deleteHolding.mutate(h.id, { onSuccess: () => toast({ title: `Removed ${h.symbol}` }) })}
+                              className="p-1 text-muted-foreground hover:text-destructive transition-colors"
+                              data-testid={`button-delete-holding-${h.id}`}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );

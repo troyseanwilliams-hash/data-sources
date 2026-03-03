@@ -235,6 +235,24 @@ export function useAddHolding() {
   });
 }
 
+export function useUpdateHolding() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...data }: { id: number; shares?: string; costBasis?: string; symbol?: string }) =>
+      fetchApi(buildUrl(api.holdings.update.path, { id }), {
+        method: api.holdings.update.method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.portfolios.holdings.path] });
+      queryClient.invalidateQueries({ queryKey: ["/api/portfolios/all-holdings"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/portfolios/asset-allocation"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/portfolios/ticker-quotes"] });
+    },
+  });
+}
+
 export function useDeleteHolding() {
   const queryClient = useQueryClient();
   return useMutation({

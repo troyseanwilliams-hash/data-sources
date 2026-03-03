@@ -417,9 +417,38 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string should be a spe
     }
   });
 
+  app.patch(api.holdings.update.path, isAuthenticated, async (req: any, res) => {
+    try {
+      const id = Number(req.params.id);
+      const userId = req.user.claims.sub;
+      const holding = await storage.getHoldingById(id);
+      if (!holding) return res.status(404).json({ message: "Holding not found" });
+      const portfolio = await storage.getPortfolioById(holding.portfolioId);
+      if (!portfolio || portfolio.userId !== userId) return res.status(403).json({ message: "Forbidden" });
+      const { shares, costBasis, symbol } = req.body;
+      if (shares !== undefined && (isNaN(Number(shares)) || Number(shares) <= 0)) return res.status(400).json({ message: "Shares must be a positive number" });
+      if (costBasis !== undefined && (isNaN(Number(costBasis)) || Number(costBasis) < 0)) return res.status(400).json({ message: "Cost basis must be a non-negative number" });
+      if (symbol !== undefined && typeof symbol === "string" && symbol.trim().length === 0) return res.status(400).json({ message: "Symbol cannot be empty" });
+      const updated = await storage.updateHolding(id, { shares, costBasis, symbol });
+      res.json(updated);
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
+  });
+
   app.delete(api.holdings.delete.path, isAuthenticated, async (req: any, res) => {
-    await storage.deleteHolding(Number(req.params.id));
-    res.status(204).send();
+    try {
+      const id = Number(req.params.id);
+      const userId = req.user.claims.sub;
+      const holding = await storage.getHoldingById(id);
+      if (!holding) return res.status(404).json({ message: "Holding not found" });
+      const portfolio = await storage.getPortfolioById(holding.portfolioId);
+      if (!portfolio || portfolio.userId !== userId) return res.status(403).json({ message: "Forbidden" });
+      await storage.deleteHolding(id);
+      res.status(204).send();
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
   });
 
   app.post(api.portfolios.refreshPrices.path, isAuthenticated, async (req: any, res) => {

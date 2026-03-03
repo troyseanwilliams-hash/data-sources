@@ -28,7 +28,9 @@ export interface IStorage {
   getAllUserHoldings(userId: string): Promise<PortfolioHolding[]>;
   getAllHoldings(): Promise<PortfolioHolding[]>;
   addHolding(holding: InsertHolding & { currentPrice?: string }): Promise<PortfolioHolding>;
+  getHoldingById(id: number): Promise<PortfolioHolding | undefined>;
   deleteHolding(id: number): Promise<void>;
+  updateHolding(id: number, data: { shares?: string; costBasis?: string; symbol?: string }): Promise<PortfolioHolding>;
   updateHoldingPrice(id: number, price: string): Promise<void>;
   updateHoldingPriceBySymbol(symbol: string, price: string): Promise<void>;
 }
@@ -116,6 +118,18 @@ export class DatabaseStorage implements IStorage {
       currentPrice: holding.currentPrice || "0",
       lastUpdated: new Date(),
     }).returning();
+    return result;
+  }
+  async getHoldingById(id: number) {
+    const [result] = await db.select().from(portfolioHoldings).where(eq(portfolioHoldings.id, id));
+    return result;
+  }
+  async updateHolding(id: number, data: { shares?: string; costBasis?: string; symbol?: string }) {
+    const updateSet: Record<string, any> = {};
+    if (data.shares !== undefined) updateSet.shares = data.shares;
+    if (data.costBasis !== undefined) updateSet.costBasis = data.costBasis;
+    if (data.symbol !== undefined) updateSet.symbol = data.symbol.toUpperCase();
+    const [result] = await db.update(portfolioHoldings).set(updateSet).where(eq(portfolioHoldings.id, id)).returning();
     return result;
   }
   async deleteHolding(id: number) {

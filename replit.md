@@ -43,5 +43,10 @@ Overview, Portfolio, Goals, Retirement, Assets, Debts, Profile, Pricing
 ## Running
 `npm run dev` starts Express + Vite on port 5000
 
+## Portfolio Holdings
+- Holdings support inline editing (symbol, shares, cost basis) via pencil icon per row
+- PATCH /api/holdings/:id with ownership verification (IDOR-safe)
+- DELETE /api/holdings/:id also has ownership checks
+
 ## Net Worth Formula
 assets + primaryHomeValue + retirementSavings + portfolioValue (if includeInNetWorth) - debts

@@ -34,6 +34,7 @@ export const api = {
     refreshPrices: { method: 'POST' as const, path: '/api/portfolios/refresh-prices' as const },
   },
   holdings: {
+    update: { method: 'PATCH' as const, path: '/api/holdings/:id' as const },
     delete: { method: 'DELETE' as const, path: '/api/holdings/:id' as const },
   },
 };
