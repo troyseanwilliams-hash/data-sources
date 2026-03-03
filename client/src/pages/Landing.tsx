@@ -2,6 +2,7 @@ import { Link } from "wouter";
 import { motion } from "framer-motion";
 import { ArrowRight, ShieldCheck, LineChart, Target, Zap, Sparkles, Sun, Moon } from "lucide-react";
 import { useTheme } from "@/components/ThemeProvider";
+import logoImg from "@assets/Copilot_20260302_225547_1772510245743.png";
 
 export default function Landing() {
   const { theme, toggleTheme } = useTheme();
@@ -12,11 +13,8 @@ export default function Landing() {
       <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-indigo-500/20 blur-[120px] rounded-full pointer-events-none" />
 
       <header className="container mx-auto px-6 py-6 flex items-center justify-between relative z-10">
-        <div className="flex items-center gap-2">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-indigo-500 shadow-lg shadow-primary/30 flex items-center justify-center text-white font-bold text-xl font-display">
-            G
-          </div>
-          <span className="font-display font-bold text-2xl tracking-tight text-foreground">GlidePathway</span>
+        <div className="flex items-center">
+          <img src={logoImg} alt="GlidePathway" className="h-12 object-contain" />
         </div>
         <div className="flex items-center gap-4">
           <button

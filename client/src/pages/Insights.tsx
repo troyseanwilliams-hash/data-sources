@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useGenerateInsights } from "@/hooks/use-finance";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Lightbulb, Sparkles, RefreshCw, Printer, ShieldAlert } from "lucide-react";
+import logoImg from "@assets/Copilot_20260302_225547_1772510245743.png";
 import { motion } from "framer-motion";
 
 export default function Insights() {
@@ -22,10 +23,7 @@ export default function Insights() {
       <div className="max-w-4xl mx-auto" id="insights-content">
         <div className="print-header hidden">
           <div className="flex items-center gap-3 mb-2">
-            <div className="w-10 h-10 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold text-lg" style={{ fontFamily: 'Outfit, sans-serif' }}>
-              G
-            </div>
-            <span className="text-2xl font-bold tracking-tight" style={{ fontFamily: 'Outfit, sans-serif' }}>GlidePathway</span>
+            <img src={logoImg} alt="GlidePathway" className="h-10 object-contain" />
           </div>
           <div className="text-sm text-gray-500 mb-6">
             Report generated on {new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}
