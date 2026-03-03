@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { usePortfolios, useCreatePortfolio, useUpdatePortfolio, useDeletePortfolio, useHoldings, useAddHolding, useDeleteHolding, useRefreshPrices } from "@/hooks/use-finance";
 import { useToast } from "@/hooks/use-toast";
@@ -20,6 +21,7 @@ const TAX_TYPE_STYLES: Record<string, string> = {
 
 export default function Portfolio() {
   const { data: portfolios = [], isLoading } = usePortfolios();
+  const { data: quotes = [] } = useQuery<any[]>({ queryKey: ["/api/portfolios/ticker-quotes"] });
   const createPortfolio = useCreatePortfolio();
   const updatePortfolio = useUpdatePortfolio();
   const deletePortfolio = useDeletePortfolio();
@@ -148,6 +150,7 @@ export default function Portfolio() {
               <PortfolioCard
                 key={portfolio.id}
                 portfolio={portfolio}
+                quotes={quotes}
                 isSelected={selectedPortfolioId === portfolio.id}
                 onSelect={() => setSelectedPortfolioId(selectedPortfolioId === portfolio.id ? null : portfolio.id)}
                 onToggleNetWorth={() => handleToggleNetWorth(portfolio.id, portfolio.includeInNetWorth)}
@@ -176,6 +179,7 @@ export default function Portfolio() {
 
 function PortfolioCard({
   portfolio,
+  quotes,
   isSelected,
   onSelect,
   onToggleNetWorth,
@@ -183,6 +187,7 @@ function PortfolioCard({
   onDelete,
 }: {
   portfolio: any;
+  quotes: any[];
   isSelected: boolean;
   onSelect: () => void;
   onToggleNetWorth: () => void;
@@ -229,6 +234,21 @@ function PortfolioCard({
   const totalCost = holdings.reduce((sum: number, h: any) => sum + Number(h.shares) * Number(h.costBasis), 0);
   const totalGain = totalValue - totalCost;
   const totalGainPct = totalCost > 0 ? (totalGain / totalCost) * 100 : 0;
+
+  const quoteMap = new Map(quotes.map((q: any) => [q.symbol, q]));
+  let dailyReturn = 0;
+  let prevTotalValue = 0;
+  holdings.forEach((h: any) => {
+    const q = quoteMap.get(h.symbol.toUpperCase());
+    const numShares = Number(h.shares);
+    if (q && typeof q.change === "number") {
+      dailyReturn += q.change * numShares;
+      prevTotalValue += q.previousClose * numShares;
+    } else {
+      prevTotalValue += Number(h.currentPrice) * numShares;
+    }
+  });
+  const dailyReturnPct = prevTotalValue > 0 ? (dailyReturn / prevTotalValue) * 100 : 0;
 
   const handleAddHolding = () => {
     if (!symbol.trim() || !shares || !costBasis) return;
@@ -307,7 +327,7 @@ function PortfolioCard({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4 p-3 bg-muted/50 rounded-xl">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 mt-4 p-3 bg-muted/50 rounded-xl">
           <div>
             <p className="text-xs text-muted-foreground">Total Value</p>
             <p className="text-lg font-bold font-display" data-testid={`text-portfolio-value-${portfolio.id}`}>${totalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
@@ -323,6 +343,19 @@ function PortfolioCard({
             <p className="text-xs text-muted-foreground">Return</p>
             <p className={`text-lg font-bold font-display ${totalGainPct >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
               {totalGainPct >= 0 ? '+' : ''}{totalGainPct.toFixed(2)}%
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">Daily Return</p>
+            <p className={`text-lg font-bold font-display flex items-center gap-1 ${dailyReturn >= 0 ? 'text-emerald-500' : 'text-red-500'}`} data-testid={`text-daily-return-${portfolio.id}`}>
+              {dailyReturn >= 0 ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
+              {dailyReturn >= 0 ? '+' : '-'}${Math.abs(dailyReturn).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">Daily %</p>
+            <p className={`text-lg font-bold font-display ${dailyReturnPct >= 0 ? 'text-emerald-500' : 'text-red-500'}`} data-testid={`text-daily-pct-${portfolio.id}`}>
+              {dailyReturnPct >= 0 ? '+' : ''}{dailyReturnPct.toFixed(2)}%
             </p>
           </div>
         </div>
