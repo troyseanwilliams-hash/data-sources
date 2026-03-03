@@ -104,7 +104,7 @@ export default function Portfolio() {
         </div>
 
         <div className="glass-panel p-4 rounded-2xl">
-          <div className="flex gap-3">
+          <div className="flex flex-col sm:flex-row gap-3">
             <input
               type="text"
               placeholder="New portfolio name..."
@@ -114,24 +114,26 @@ export default function Portfolio() {
               className="flex-1 p-3 bg-muted rounded-xl border-none focus:ring-2 focus:ring-primary text-sm"
               data-testid="input-portfolio-name"
             />
-            <select
-              value={newPortfolioTaxType}
-              onChange={(e) => setNewPortfolioTaxType(e.target.value)}
-              className="p-3 bg-muted rounded-xl border-none focus:ring-2 focus:ring-primary text-sm"
-              data-testid="select-portfolio-tax-type"
-            >
-              <option value="pre-tax">Pre-Tax</option>
-              <option value="roth">Roth (Post-Tax)</option>
-              <option value="taxable">Taxable</option>
-            </select>
-            <button
-              onClick={handleCreatePortfolio}
-              disabled={createPortfolio.isPending || !newPortfolioName.trim()}
-              className="px-5 py-3 bg-primary text-primary-foreground rounded-xl font-semibold text-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
-              data-testid="button-create-portfolio"
-            >
-              <Plus size={16} />
-            </button>
+            <div className="flex gap-3">
+              <select
+                value={newPortfolioTaxType}
+                onChange={(e) => setNewPortfolioTaxType(e.target.value)}
+                className="flex-1 sm:flex-none p-3 bg-muted rounded-xl border-none focus:ring-2 focus:ring-primary text-sm"
+                data-testid="select-portfolio-tax-type"
+              >
+                <option value="pre-tax">Pre-Tax</option>
+                <option value="roth">Roth (Post-Tax)</option>
+                <option value="taxable">Taxable</option>
+              </select>
+              <button
+                onClick={handleCreatePortfolio}
+                disabled={createPortfolio.isPending || !newPortfolioName.trim()}
+                className="px-5 py-3 bg-primary text-primary-foreground rounded-xl font-semibold text-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
+                data-testid="button-create-portfolio"
+              >
+                <Plus size={16} />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -251,25 +253,25 @@ function PortfolioCard({
   return (
     <Card className="glass-panel border-border/50 rounded-2xl overflow-hidden">
       <CardHeader className="pb-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 cursor-pointer" onClick={onSelect} data-testid={`button-select-portfolio-${portfolio.id}`}>
-            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
+            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0">
               <Briefcase size={20} className="text-primary" />
             </div>
-            <div>
+            <div className="min-w-0">
               <CardTitle className="text-lg font-display" data-testid={`text-portfolio-name-${portfolio.id}`}>{portfolio.name}</CardTitle>
-              <div className="flex items-center gap-2 mt-0.5">
+              <div className="flex flex-wrap items-center gap-2 mt-0.5">
                 <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${portfolio.includeInNetWorth ? 'bg-emerald-500/10 text-emerald-600' : 'bg-muted text-muted-foreground'}`}>
                   {portfolio.includeInNetWorth ? "In Net Worth" : "Watch List"}
                 </span>
                 <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${TAX_TYPE_STYLES[portfolio.taxType] || TAX_TYPE_STYLES["pre-tax"]}`} data-testid={`badge-tax-type-${portfolio.id}`}>
                   {TAX_TYPE_LABELS[portfolio.taxType] || "Pre-Tax"}
                 </span>
-                {oldestUpdate && <span className="text-[10px] text-muted-foreground">Updated: {oldestUpdate}</span>}
+                {oldestUpdate && <span className="text-[10px] text-muted-foreground hidden sm:inline">Updated: {oldestUpdate}</span>}
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               onClick={handleAnalyze}
               disabled={analysisLoading || holdings.length === 0}
@@ -327,13 +329,13 @@ function PortfolioCard({
       </CardHeader>
 
       <CardContent className="space-y-4">
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <input
             type="text"
             placeholder="Symbol (AAPL)"
             value={symbol}
             onChange={(e) => setSymbol(e.target.value.toUpperCase())}
-            className="w-28 p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm font-mono"
+            className="p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm font-mono"
             data-testid={`input-symbol-${portfolio.id}`}
           />
           <input
@@ -341,7 +343,7 @@ function PortfolioCard({
             placeholder="Shares"
             value={shares}
             onChange={(e) => setShares(e.target.value)}
-            className="w-24 p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm"
+            className="p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm"
             data-testid={`input-shares-${portfolio.id}`}
           />
           <input
@@ -349,7 +351,7 @@ function PortfolioCard({
             placeholder="Cost/share"
             value={costBasis}
             onChange={(e) => setCostBasis(e.target.value)}
-            className="w-28 p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm"
+            className="p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm"
             data-testid={`input-cost-basis-${portfolio.id}`}
           />
           <button
@@ -377,8 +379,8 @@ function PortfolioCard({
               <thead>
                 <tr className="border-b border-border/50 text-xs text-muted-foreground uppercase">
                   <th className="text-left py-2 px-2">Symbol</th>
-                  <th className="text-right py-2 px-2">Shares</th>
-                  <th className="text-right py-2 px-2">Cost Basis</th>
+                  <th className="text-right py-2 px-2 hidden sm:table-cell">Shares</th>
+                  <th className="text-right py-2 px-2 hidden sm:table-cell">Cost Basis</th>
                   <th className="text-right py-2 px-2">Price</th>
                   <th className="text-right py-2 px-2">Value</th>
                   <th className="text-right py-2 px-2">Gain/Loss</th>
@@ -394,12 +396,12 @@ function PortfolioCard({
                   return (
                     <tr key={h.id} className="border-b border-border/30 hover:bg-muted/30 transition-colors" data-testid={`row-holding-${h.id}`}>
                       <td className="py-3 px-2 font-mono font-bold text-primary" data-testid={`text-holding-symbol-${h.id}`}>{h.symbol}</td>
-                      <td className="py-3 px-2 text-right">{Number(h.shares).toLocaleString()}</td>
-                      <td className="py-3 px-2 text-right">${Number(h.costBasis).toFixed(2)}</td>
+                      <td className="py-3 px-2 text-right hidden sm:table-cell">{Number(h.shares).toLocaleString()}</td>
+                      <td className="py-3 px-2 text-right hidden sm:table-cell">${Number(h.costBasis).toFixed(2)}</td>
                       <td className="py-3 px-2 text-right font-semibold">${Number(h.currentPrice).toFixed(2)}</td>
                       <td className="py-3 px-2 text-right font-semibold">${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                       <td className={`py-3 px-2 text-right font-semibold ${gain >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
-                        {gain >= 0 ? '+' : ''}${gain.toFixed(2)} ({gainPct >= 0 ? '+' : ''}{gainPct.toFixed(1)}%)
+                        {gain >= 0 ? '+' : ''}{gainPct >= 0 ? '+' : ''}{gainPct.toFixed(1)}%
                       </td>
                       <td className="py-3 px-2 text-right">
                         <button
