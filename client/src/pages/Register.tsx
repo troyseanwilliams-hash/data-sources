@@ -99,7 +99,7 @@ export default function Register() {
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
                     required
-                    autoComplete="given-name"
+                    autoComplete="off"
                     className="w-full px-4 py-3 rounded-xl bg-muted/50 border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
                     placeholder="First"
                     data-testid="input-register-first-name"
@@ -113,7 +113,7 @@ export default function Register() {
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
                     required
-                    autoComplete="family-name"
+                    autoComplete="off"
                     className="w-full px-4 py-3 rounded-xl bg-muted/50 border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
                     placeholder="Last"
                     data-testid="input-register-last-name"
@@ -129,7 +129,7 @@ export default function Register() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
-                  autoComplete="email"
+                  autoComplete="off"
                   className="w-full px-4 py-3 rounded-xl bg-muted/50 border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
                   placeholder="you@example.com"
                   data-testid="input-register-email"
@@ -146,7 +146,7 @@ export default function Register() {
                     onChange={(e) => setPassword(e.target.value)}
                     required
                     minLength={8}
-                    autoComplete="new-password"
+                    autoComplete="off"
                     className="w-full px-4 py-3 rounded-xl bg-muted/50 border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all pr-12"
                     placeholder="Min. 8 characters"
                     data-testid="input-register-password"
@@ -171,7 +171,7 @@ export default function Register() {
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   required
                   minLength={8}
-                  autoComplete="new-password"
+                  autoComplete="off"
                   className="w-full px-4 py-3 rounded-xl bg-muted/50 border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
                   placeholder="Re-enter your password"
                   data-testid="input-register-confirm-password"
