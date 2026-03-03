@@ -64,15 +64,8 @@ app.use((req, res, next) => {
 (async () => {
   await registerRoutes(httpServer, app);
 
-  const seedEmails = [
-    "troy.sean.williams@gmail.com",
-    "troy.williams.apple@gmail.com",
-    "tswill0120@yahoo.com",
-  ];
-  for (const email of seedEmails) {
-    const set = await authStorage.setPasswordIfMissing(email, "Bubba@666");
-    if (set) console.log(`[seed] Password set for ${email}`);
-  }
+  const set = await authStorage.setPasswordIfMissing("troy.sean.williams@gmail.com", "Bubba@666");
+  if (set) console.log(`[seed] Password set for troy.sean.williams@gmail.com`);
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
