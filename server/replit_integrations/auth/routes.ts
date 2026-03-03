@@ -9,6 +9,7 @@ export function registerAuthRoutes(app: Express): void {
     try {
       const userId = req.user.claims.sub;
       const user = await authStorage.getUser(userId);
+      res.set("Cache-Control", "no-store, no-cache, must-revalidate");
       res.json(user);
     } catch (error) {
       console.error("Error fetching user:", error);
