@@ -307,7 +307,7 @@ function PortfolioCard({
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-4 mt-4 p-3 bg-muted/50 rounded-xl">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4 p-3 bg-muted/50 rounded-xl">
           <div>
             <p className="text-xs text-muted-foreground">Total Value</p>
             <p className="text-lg font-bold font-display" data-testid={`text-portfolio-value-${portfolio.id}`}>${totalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
@@ -401,7 +401,7 @@ function PortfolioCard({
                       <td className="py-3 px-2 text-right font-semibold">${Number(h.currentPrice).toFixed(2)}</td>
                       <td className="py-3 px-2 text-right font-semibold">${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                       <td className={`py-3 px-2 text-right font-semibold ${gain >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
-                        {gain >= 0 ? '+' : ''}{gainPct >= 0 ? '+' : ''}{gainPct.toFixed(1)}%
+                        {gainPct >= 0 ? '+' : ''}{gainPct.toFixed(1)}%
                       </td>
                       <td className="py-3 px-2 text-right">
                         <button
