@@ -58,7 +58,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <div className="flex items-center gap-2 sm:gap-4">
           <button
             onClick={toggleTheme}
-            className="hidden sm:flex p-2 text-muted-foreground hover:text-foreground transition-colors"
+            className="p-2 text-muted-foreground hover:text-foreground transition-colors"
             title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
             data-testid="button-theme-toggle"
           >
