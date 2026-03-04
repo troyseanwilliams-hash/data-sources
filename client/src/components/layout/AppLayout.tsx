@@ -55,23 +55,23 @@ export function AppLayout({ children }: { children: ReactNode }) {
           />
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2 sm:gap-4">
           <button
             onClick={toggleTheme}
-            className="p-2 text-muted-foreground hover:text-foreground transition-colors"
+            className="hidden sm:flex p-2 text-muted-foreground hover:text-foreground transition-colors"
             title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
             data-testid="button-theme-toggle"
           >
             {theme === "dark" ? <Sun size={20} /> : <Moon size={20} />}
           </button>
-          <button className="p-2 text-muted-foreground hover:text-foreground transition-colors relative">
+          <button className="hidden sm:flex p-2 text-muted-foreground hover:text-foreground transition-colors relative">
             <Bell size={20} />
             <span className="absolute top-2 right-2 w-2 h-2 bg-primary rounded-full border-2 border-background" />
           </button>
           
           <div className="h-8 w-[1px] bg-border mx-2 hidden sm:block" />
           
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             <Link href="/profile" className="hidden sm:block text-right hover:opacity-80 transition-opacity">
               <p className="text-xs font-semibold text-foreground leading-none">
                 {user?.firstName ? `${user.firstName} ${user.lastName || ''}` : 'User'}
@@ -83,7 +83,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             </Link>
             <button 
               onClick={() => logout()}
-              className="px-3 py-1.5 rounded-lg text-sm font-medium text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors flex items-center gap-1.5"
+              className="px-2 sm:px-3 py-1.5 rounded-lg text-sm font-medium text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors flex items-center gap-1.5"
               data-testid="button-sign-out"
             >
               <LogOut size={16} />
