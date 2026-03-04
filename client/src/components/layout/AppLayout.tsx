@@ -40,21 +40,19 @@ export function AppLayout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen bg-background flex flex-col h-screen overflow-hidden">
       {/* Top Navigation */}
-      <header className="h-16 border-b border-border/50 bg-background/80 backdrop-blur-md flex items-center justify-between px-6 shrink-0 z-50">
-        <div className="flex items-center gap-8">
-          <Link href="/" className="flex items-center gap-2">
-            <img src={logoIcon} alt="" className="h-8 w-8 object-contain" />
-            <span className="font-display font-bold text-lg tracking-tight"><span className="text-primary">Glide</span><span className="text-orange-500">Pathway</span></span>
-          </Link>
+      <header className="h-16 border-b border-border/50 bg-background/80 backdrop-blur-md flex items-center px-6 shrink-0 z-50">
+        <Link href="/" className="flex items-center gap-2.5 mr-auto">
+          <img src={logoIcon} alt="" className="h-9 w-9 object-contain" />
+          <span className="font-display font-bold text-xl tracking-tight"><span className="text-primary">Glide</span><span className="text-orange-500">Pathway</span></span>
+        </Link>
 
-          <div className="hidden md:flex items-center bg-muted/50 rounded-full px-4 py-1.5 border border-border/50 w-64">
-            <Search size={14} className="text-muted-foreground mr-2" />
-            <input 
-              type="text" 
-              placeholder="Search pathways..." 
-              className="bg-transparent border-none focus:outline-none text-xs w-full"
-            />
-          </div>
+        <div className="hidden md:flex items-center bg-muted/50 rounded-full px-4 py-1.5 border border-border/50 w-64 mr-4">
+          <Search size={14} className="text-muted-foreground mr-2" />
+          <input 
+            type="text" 
+            placeholder="Search pathways..." 
+            className="bg-transparent border-none focus:outline-none text-xs w-full"
+          />
         </div>
 
         <div className="flex items-center gap-4">
