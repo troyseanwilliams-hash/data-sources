@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Briefcase, Plus, Trash2, RefreshCw, TrendingUp, TrendingDown, Eye, DollarSign, ToggleLeft, ToggleRight, HelpCircle, Sparkles, Shield, BarChart3, Loader2, ChevronDown, Pencil, Check, X } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { MarketIndexCards } from "@/components/MarketIndexCards";
 
 const TAX_TYPE_LABELS: Record<string, string> = {
   "pre-tax": "Pre-Tax",
@@ -77,6 +78,7 @@ export default function Portfolio() {
   return (
     <AppLayout>
       <div className="space-y-8">
+        <MarketIndexCards className="mb-2" />
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div>
             <div className="flex items-center gap-2">
