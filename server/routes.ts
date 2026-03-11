@@ -26,6 +26,44 @@ export async function registerRoutes(
   registerChatRoutes(app);
   registerImageRoutes(app);
 
+  const MARKET_INDEXES = [
+    { symbol: "SPY", name: "S&P 500" },
+    { symbol: "DIA", name: "Dow Jones" },
+    { symbol: "QQQ", name: "Nasdaq" },
+    { symbol: "IWM", name: "Russell 2000" },
+    { symbol: "VT", name: "Global Markets" },
+    { symbol: "TLT", name: "20+ Yr Treasury" },
+  ];
+
+  let indexCache: { data: any[]; ts: number } = { data: [], ts: 0 };
+
+  app.get("/api/market-indexes", async (_req, res) => {
+    try {
+      if (Date.now() - indexCache.ts < 5 * 60 * 1000 && indexCache.data.length > 0) {
+        return res.json(indexCache.data);
+      }
+      const results: any[] = [];
+      for (const idx of MARKET_INDEXES) {
+        const quote = await getStockQuote(idx.symbol);
+        if (quote) {
+          results.push({
+            symbol: idx.symbol,
+            name: idx.name,
+            price: quote.price,
+            change: quote.change,
+            changePercent: quote.changePercent,
+          });
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      indexCache = { data: results, ts: Date.now() };
+      res.json(results);
+    } catch (e) {
+      console.error("[market-indexes] Error:", e);
+      res.status(500).json({ message: "Failed to fetch market indexes" });
+    }
+  });
+
   app.get(api.assets.list.path, isAuthenticated, async (req: any, res) => {
     const assets = await storage.getAssets(req.user.claims.sub);
     res.json(assets);
