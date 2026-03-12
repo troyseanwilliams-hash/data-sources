@@ -550,7 +550,8 @@ function PortfolioCard({
                         </tr>
                       </Fragment>
                     ) : (
-                      <tr key={h.id} className="border-b border-border/30 hover:bg-muted/30 transition-colors" data-testid={`row-holding-${h.id}`}>
+                      <Fragment key={h.id}>
+                      <tr className="border-b border-border/30 sm:border-b hover:bg-muted/30 transition-colors" data-testid={`row-holding-${h.id}`}>
                         <td className="py-3 px-2 font-mono font-bold text-primary" data-testid={`text-holding-symbol-${h.id}`}>{h.symbol}</td>
                         <td className="py-3 px-2 text-right hidden sm:table-cell">{Number(h.shares).toLocaleString()}</td>
                         <td className="py-3 px-2 text-right hidden sm:table-cell">${Number(h.costBasis).toFixed(2)}</td>
@@ -578,6 +579,34 @@ function PortfolioCard({
                           </div>
                         </td>
                       </tr>
+                      {(() => {
+                        const q = quoteMap.get(h.symbol.toUpperCase());
+                        const numShares = Number(h.shares);
+                        const hDailyReturn = q && typeof q.change === "number" ? q.change * numShares : 0;
+                        const hPrevValue = q ? (q as any).previousClose * numShares : value;
+                        const hDailyPct = hPrevValue > 0 ? (hDailyReturn / hPrevValue) * 100 : 0;
+                        return (
+                          <tr className="sm:hidden border-b border-border/30" data-testid={`row-holding-mobile-detail-${h.id}`}>
+                            <td colSpan={7} className="px-2 pb-2.5 pt-0.5">
+                              <div className="flex items-center gap-4 text-xs">
+                                <div>
+                                  <span className="text-muted-foreground mr-1">Daily:</span>
+                                  <span className={`font-semibold ${hDailyReturn >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
+                                    {hDailyReturn >= 0 ? '+' : ''}{hDailyReturn.toFixed(2)} ({hDailyPct >= 0 ? '+' : ''}{hDailyPct.toFixed(2)}%)
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-muted-foreground mr-1">Total:</span>
+                                  <span className={`font-semibold ${gain >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
+                                    {gain >= 0 ? '+' : '-'}${Math.abs(gain).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({gainPct >= 0 ? '+' : ''}{gainPct.toFixed(1)}%)
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })()}
+                      </Fragment>
                     );
                 })}
               </tbody>
