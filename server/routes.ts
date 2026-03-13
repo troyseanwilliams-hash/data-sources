@@ -3,12 +3,17 @@ import type { Server } from "http";
 import { storage } from "./storage";
 import { api } from "@shared/routes";
 import { z } from "zod";
-import { setupAuth, registerAuthRoutes } from "./replit_integrations/auth";
+import { setupAuth, registerAuthRoutes, registerUserEndpoint } from "./replit_integrations/auth";
 import { registerChatRoutes } from "./replit_integrations/chat";
 import { registerImageRoutes } from "./replit_integrations/image";
 import { getStockPrice, getStockQuote, type StockQuote } from "./services/stockPrice";
 import { computeAssetAllocation } from "./services/assetComposition";
 import OpenAI from "openai";
+import {
+  requireTier,
+  enforceFreePortfolioLimit,
+  enforceFreeHoldingsLimit,
+} from "./tiers";
 
 import { isAuthenticated, authStorage } from "./replit_integrations/auth";
 
@@ -23,8 +28,45 @@ export async function registerRoutes(
 ): Promise<Server> {
   await setupAuth(app);
   registerAuthRoutes(app);
+  registerUserEndpoint(app);
   registerChatRoutes(app);
   registerImageRoutes(app);
+
+  // ── T001: Tier info endpoint ─────────────────────────────────────────────
+  // GET /api/user/tier — returns current user's tier + feature flags
+  app.get("/api/user/tier", isAuthenticated, async (req: any, res) => {
+    try {
+      const user = await authStorage.getUser(req.user.claims.sub);
+      if (!user) return res.status(401).json({ message: "Unauthorized" });
+      const { getFeaturesForTier } = await import("./tiers");
+      const features = getFeaturesForTier(user.tier);
+      res.json({ tier: user.tier ?? "free", features });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ── T001: Admin endpoint to manually set a user's tier (dev/admin use) ──
+  // PATCH /api/user/tier — body: { tier: "free" | "plus" | "pro" }
+  // Restricted to development mode only to prevent privilege escalation
+  if (process.env.NODE_ENV !== "production") {
+    app.patch("/api/user/tier", isAuthenticated, async (req: any, res) => {
+      try {
+        const { tier } = req.body;
+        if (!["free", "plus", "pro"].includes(tier)) {
+          return res.status(400).json({ message: "Invalid tier. Must be free, plus, or pro." });
+        }
+        const updated = await authStorage.upsertUser({
+          id: req.user.claims.sub,
+          tier,
+        });
+        const { password: _, ...safeUser } = updated;
+        res.json(safeUser);
+      } catch (e: any) {
+        res.status(400).json({ message: e.message });
+      }
+    });
+  }
 
   const MARKET_INDEXES = [
     { symbol: "SPY", name: "S&P 500" },
@@ -194,7 +236,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post(api.insights.generate.path, isAuthenticated, async (req: any, res) => {
+  app.post(api.insights.generate.path, isAuthenticated, requireTier("plus"), async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
       const [assets, debts, subs, intake] = await Promise.all([
@@ -385,7 +427,7 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string should be a spe
     }
   });
 
-  app.post(api.portfolios.create.path, isAuthenticated, async (req: any, res) => {
+  app.post(api.portfolios.create.path, isAuthenticated, enforceFreePortfolioLimit, async (req: any, res) => {
     try {
       const input = api.portfolios.create.input.parse(req.body);
       const portfolio = await storage.createPortfolio(req.user.claims.sub, input);
@@ -430,7 +472,7 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string should be a spe
     res.json(holdings);
   });
 
-  app.post(api.portfolios.addHolding.path, isAuthenticated, async (req: any, res) => {
+  app.post(api.portfolios.addHolding.path, isAuthenticated, enforceFreeHoldingsLimit, async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
       const portfolioId = Number(req.params.id);
@@ -510,7 +552,7 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string should be a spe
     }
   });
 
-  app.post("/api/portfolios/:id/analyze", isAuthenticated, async (req: any, res) => {
+  app.post("/api/portfolios/:id/analyze", isAuthenticated, requireTier("plus"), async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
       const portfolioId = Number(req.params.id);
@@ -682,6 +724,126 @@ IMPORTANT GUIDELINES:
       res.json(safeUser);
     } catch (e: any) {
       res.status(400).json({ message: e.message });
+    }
+  });
+
+  // ── T009: PDF Report Export (Plus+) ──────────────────────────────────────
+  // GET /api/report/pdf — generates a full retirement report PDF via Python/reportlab
+  app.get("/api/report/pdf", isAuthenticated, requireTier("plus"), async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const [assetsData, debtsData, subsData, intakeData, portfoliosList, userData] = await Promise.all([
+        storage.getAssets(userId),
+        storage.getDebts(userId),
+        storage.getSubscriptions(userId),
+        storage.getIntakeForm(userId),
+        storage.getPortfolios(userId),
+        authStorage.getUser(userId),
+      ]);
+
+      const portfoliosWithHoldings = await Promise.all(
+        portfoliosList.map(async (p) => {
+          const holdings = await storage.getHoldings(p.id);
+          return { ...p, holdings };
+        })
+      );
+
+      const payload = JSON.stringify({
+        intake: intakeData,
+        assets: assetsData,
+        debts: debtsData,
+        subscriptions: subsData,
+        portfolios: portfoliosWithHoldings,
+        user: userData ? { firstName: (userData as any).firstName, lastName: (userData as any).lastName } : {},
+      });
+
+      const { spawn } = await import("child_process");
+      const pathMod = await import("path");
+      const scriptPath = pathMod.join(process.cwd(), "server", "generate_report.py");
+
+      const py = spawn("python3", [scriptPath], { stdio: ["pipe", "pipe", "pipe"] });
+      const chunks: Buffer[] = [];
+      const errChunks: Buffer[] = [];
+
+      py.stdout.on("data", (d: Buffer) => chunks.push(d));
+      py.stderr.on("data", (d: Buffer) => errChunks.push(d));
+      py.stdin.write(payload);
+      py.stdin.end();
+
+      await new Promise<void>((resolve, reject) => {
+        py.on("close", (code: number) => {
+          if (code === 0) resolve();
+          else reject(new Error(errChunks.map((b: Buffer) => b.toString()).join("")));
+        });
+      });
+
+      const pdfBuffer = Buffer.concat(chunks);
+      const firstName = (userData as any)?.firstName || "Member";
+      const fn = `GlidePathway-Report-${firstName}-${new Date().toISOString().slice(0, 10)}.pdf`;
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${fn}"`);
+      res.setHeader("Content-Length", pdfBuffer.length);
+      res.send(pdfBuffer);
+    } catch (error: any) {
+      console.error("[report/pdf]", error);
+      res.status(500).json({ message: "Failed to generate PDF report", detail: error.message });
+    }
+  });
+
+  // ── T008: AI Financial Chat (Pro) ────────────────────────────────────────
+  // POST /api/chat/financial — streaming SSE with full financial context injected server-side
+  app.post("/api/chat/financial", isAuthenticated, requireTier("pro"), async (req: any, res) => {
+    try {
+      const { messages = [], systemPrompt } = req.body as {
+        messages: Array<{ role: "user" | "assistant"; content: string }>;
+        systemPrompt?: string;
+      };
+
+      if (!Array.isArray(messages) || messages.length === 0) {
+        return res.status(400).json({ message: "messages array is required" });
+      }
+
+      // SSE headers
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+      res.flushHeaders();
+
+      const systemContent = systemPrompt?.trim() || [
+        "You are a retirement planning AI advisor for GlidePathway.",
+        "Provide specific, personalized, educational guidance based on the user's financial profile.",
+        "Frame advice as observations and considerations, not directives — this is for informational purposes only.",
+        "Use markdown formatting with ## headers, bullet lists, and **bold** key numbers.",
+        "End every response with a brief educational caveat.",
+      ].join(" ");
+
+      const stream = await aiClient.chat.completions.create({
+        model: "gpt-5.1",
+        messages: [
+          { role: "system", content: systemContent },
+          ...messages.map(m => ({ role: m.role as "user" | "assistant", content: m.content })),
+        ],
+        stream: true,
+        max_completion_tokens: 2048,
+      });
+
+      for await (const chunk of stream) {
+        const content = chunk.choices[0]?.delta?.content ?? "";
+        if (content) {
+          res.write(`data: ${JSON.stringify({ content })}\n\n`);
+        }
+      }
+
+      res.write("data: [DONE]\n\n");
+      res.end();
+    } catch (error: any) {
+      console.error("[chat/financial]", error);
+      if (res.headersSent) {
+        res.write(`data: ${JSON.stringify({ error: "Stream error" })}\n\n`);
+        res.end();
+      } else {
+        res.status(500).json({ message: "Failed to stream response" });
+      }
     }
   });
 

@@ -7,6 +7,13 @@ import { RetirementReadinessChart } from "@/components/ui/RetirementReadinessCha
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid, AreaChart, Area, ReferenceLine } from "recharts";
 import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "@/components/ThemeProvider";
+import { TierGate } from "@/components/ui/TierGate";
+import { AdvancedPlanningPanel } from "@/components/ui/AdvancedPlanningPanel";
+import { WhatIfPanel } from "@/components/ui/WhatIfPanel";
+import { MonteCarloPanel } from "@/components/ui/MonteCarloPanel";
+import { WithdrawalPlannerPanel } from "@/components/ui/WithdrawalPlannerPanel";
+import { SpouseCoordPanel } from "@/components/ui/SpouseCoordPanel";
+import { ReportDownloadButton } from "@/components/ui/ReportDownloadButton";
 
 function useChartStyles() {
   const { theme } = useTheme();
@@ -268,6 +275,7 @@ export default function Dashboard() {
               {yearsToRetire} Years to Retirement
             </div>
             <RetirementReadinessChart score={retirementReadiness} breakdown={{ incomeCoverage: incomeCoverageScore, nestEgg: nestEggScore, savingsRate: savingsRateScore, timeHorizon: timeHorizonScore }} />
+            <ReportDownloadButton />
           </div>
         </div>
 
@@ -513,6 +521,80 @@ export default function Dashboard() {
             )}
           </div>
         </div>
+
+        {/* T003 — Advanced Planning Panel (Plus) */}
+        <TierGate
+          requiredTier="plus"
+          featureName="Advanced Planning"
+          description="Unlock detailed tax impact modeling, healthcare cost trajectories, and a year-by-year retirement breakdown — all calibrated to your inflation, tax rate, and Social Security timeline."
+        >
+          <AdvancedPlanningPanel
+            intake={intake}
+            portfolioValuePreTax={portfolioValuePreTax}
+            portfolioValueRoth={portfolioValueRoth}
+            portfolioValueTaxable={portfolioValueTaxable}
+            retirementSavings={retirementSavings}
+            totalAssets={totalAssets}
+          />
+        </TierGate>
+
+        {/* T004 — What-If Scenario Modeling (Pro) */}
+        <TierGate
+          requiredTier="pro"
+          featureName="What-If Scenario Modeling"
+          description="Drag sliders to instantly see how retiring earlier, changing your return rate, adjusting contributions, or delaying Social Security reshapes your entire retirement glidepath."
+        >
+          <WhatIfPanel
+            intake={intake}
+            portfolioValue={portfolioValue}
+            retirementSavings={retirementSavings}
+            totalAssets={totalAssets}
+          />
+        </TierGate>
+
+        {/* T005 — Monte Carlo Simulation (Pro) */}
+        <TierGate
+          requiredTier="pro"
+          featureName="Monte Carlo Simulation"
+          description="Run 1,000 randomized simulations of your retirement using your risk profile's volatility — and see the full distribution of outcomes, your plan's success rate, and worst-case scenarios."
+        >
+          <MonteCarloPanel
+            intake={intake}
+            portfolioValue={portfolioValue}
+            retirementSavings={retirementSavings}
+            totalAssets={totalAssets}
+          />
+        </TierGate>
+
+        {/* T006 — Tax-Optimized Withdrawal Strategy (Pro) */}
+        <TierGate
+          requiredTier="pro"
+          featureName="Tax-Optimized Withdrawal Strategy"
+          description="See exactly which accounts to draw from each year, when to execute Roth conversions, how RMDs will affect your tax bracket, and your projected net after-tax retirement income."
+        >
+          <WithdrawalPlannerPanel
+            intake={intake}
+            portfolioValuePreTax={portfolioValuePreTax}
+            portfolioValueRoth={portfolioValueRoth}
+            portfolioValueTaxable={portfolioValueTaxable}
+            retirementSavings={retirementSavings}
+          />
+        </TierGate>
+
+        {/* T007 — Spousal Coordination Planning (Pro) */}
+        <TierGate
+          requiredTier="pro"
+          featureName="Spousal Coordination Planning"
+          description="Coordinate two retirements, optimize Social Security claiming for both spouses, analyze survivor benefits, and bridge the income gap between staggered retirement dates."
+        >
+          <SpouseCoordPanel
+            intake={intake}
+            portfolioValue={portfolioValue}
+            retirementSavings={retirementSavings}
+            totalAssets={totalAssets}
+          />
+        </TierGate>
+
       </div>
     </AppLayout>
   );

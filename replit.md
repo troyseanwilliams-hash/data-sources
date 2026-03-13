@@ -1,7 +1,7 @@
 # GlidePathway - Personal Finance & Retirement Planning
 
 ## Overview
-GlidePathway is a personal finance and retirement planning web application. It helps users track assets, debts, subscriptions, and stock portfolios, and uses AI (OpenAI) to generate retirement glidepath analyses and portfolio insights.
+GlidePathway is a personal finance and retirement planning web application. It helps users track assets, debts, subscriptions, and stock portfolios, and uses AI (OpenAI) to generate retirement glidepath analyses and portfolio insights. Features a tier-based subscription model (Free/Plus/Pro) with gated access to advanced planning tools.
 
 ## Architecture
 - **Frontend**: React + Vite + TypeScript, styled with Tailwind CSS + shadcn/ui
@@ -10,20 +10,44 @@ GlidePathway is a personal finance and retirement planning web application. It h
 - **Authentication**: Custom email/password auth (bcryptjs + express-session + PostgreSQL session store)
 - **AI**: OpenAI via Replit AI Integrations (AI_INTEGRATIONS_OPENAI_API_KEY)
 - **Stock Data**: Finnhub API (FINNHUB_API_KEY) with Yahoo Finance fallback
+- **PDF Reports**: Python/reportlab script called via child_process
+
+## Tier System (T001)
+- **Free**: 1 portfolio, 10 holdings max, basic dashboard
+- **Plus ($9/mo)**: Unlimited portfolios/holdings, AI portfolio analysis, advanced planning panel, PDF report export
+- **Pro ($29/mo)**: All Plus features + What-If scenarios, Monte Carlo simulation, withdrawal planner, spousal coordination, AI financial chat
+- Backend: `server/tiers.ts` (tier definitions, requireTier middleware, feature flags)
+- Frontend: `client/src/hooks/use-tier.ts` (useTier hook), `client/src/components/ui/TierGate.tsx` (gating component)
+- Tier endpoint: GET /api/user/tier, PATCH /api/user/tier (admin)
 
 ## Key Files
 - `shared/schema.ts` - All DB table definitions (assets, debts, subscriptions, intakeForms, portfolios, portfolioHoldings) + re-exports from models/
-- `shared/models/auth.ts` - Users table (with password hash) and sessions table
+- `shared/models/auth.ts` - Users table (with password hash, tier column) and sessions table
 - `shared/models/chat.ts` - Conversations and messages tables
 - `shared/routes.ts` - API contract with typed endpoints
-- `server/routes.ts` - All Express route handlers
+- `server/routes.ts` - All Express route handlers (849 lines, includes tier enforcement, PDF export, AI chat)
+- `server/tiers.ts` - Tier enforcement system (requireTier, enforceFreePortfolioLimit, enforceFreeHoldingsLimit)
 - `server/storage.ts` - DatabaseStorage class implementing IStorage
+- `server/generate_report.py` - PDF report generator (reportlab)
 - `server/services/stockPrice.ts` - Finnhub + Yahoo Finance price fetching
 - `server/services/assetComposition.ts` - OpenAI sector composition with 24hr cache
 - `server/cron.ts` - node-cron job updating one stock symbol per minute
-- `server/replit_integrations/auth/` - Email/password auth (login, register, session management)
+- `server/replit_integrations/auth/` - Email/password auth (login, register, session management, registerUserEndpoint)
+
+## Frontend Components (Tier-Gated Panels)
+- `client/src/components/ui/AdvancedPlanningPanel.tsx` - Tax impact, healthcare trajectory, year-by-year breakdown (Plus)
+- `client/src/components/ui/WhatIfPanel.tsx` - Scenario modeling with sliders (Pro)
+- `client/src/components/ui/MonteCarloPanel.tsx` - 1,000 simulation Monte Carlo (Pro)
+- `client/src/components/ui/WithdrawalPlannerPanel.tsx` - Tax-optimized withdrawal strategy (Pro)
+- `client/src/components/ui/SpouseCoordPanel.tsx` - Dual-retirement coordination (Pro)
+- `client/src/components/ui/ReportDownloadButton.tsx` - PDF download button (Plus)
+- `client/src/components/ui/TierGate.tsx` - Upgrade gate wrapper + TierBadge
+
+## Frontend Pages
 - `client/src/pages/Login.tsx` - Login page with email/password form
 - `client/src/pages/Register.tsx` - Registration page with email/password form
+- `client/src/pages/Dashboard.tsx` - Main dashboard with all tier-gated panels
+- `client/src/pages/Portfolio.tsx` - Portfolio management with AI analysis (Plus)
 - `client/src/App.tsx` - Frontend routing with ProtectedRoute guards
 - `client/src/index.css` - Full theme (light/dark CSS vars, glass-panel, ticker animation)
 

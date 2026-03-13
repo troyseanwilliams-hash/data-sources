@@ -3,8 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { usePortfolios, useCreatePortfolio, useUpdatePortfolio, useDeletePortfolio, useHoldings, useAddHolding, useUpdateHolding, useDeleteHolding, useRefreshPrices } from "@/hooks/use-finance";
 import { useToast } from "@/hooks/use-toast";
+import { useTier } from "@/hooks/use-tier";
+import { TierGate, TierBadge } from "@/components/ui/TierGate";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Briefcase, Plus, Trash2, RefreshCw, TrendingUp, TrendingDown, Eye, DollarSign, ToggleLeft, ToggleRight, HelpCircle, Sparkles, Shield, BarChart3, Loader2, ChevronDown, Pencil, Check, X } from "lucide-react";
+import { Briefcase, Plus, Trash2, RefreshCw, TrendingUp, TrendingDown, Eye, DollarSign, ToggleLeft, ToggleRight, HelpCircle, Sparkles, Shield, BarChart3, Loader2, ChevronDown, Pencil, Check, X, Lock } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MarketIndexCards } from "@/components/MarketIndexCards";
 
@@ -28,11 +30,14 @@ export default function Portfolio() {
   const deletePortfolio = useDeletePortfolio();
   const refreshPrices = useRefreshPrices();
   const { toast } = useToast();
+  const { isFree, isPlusOrHigher, features } = useTier();
 
   const [newPortfolioName, setNewPortfolioName] = useState("");
   const [selectedPortfolioId, setSelectedPortfolioId] = useState<number | null>(null);
-
   const [newPortfolioTaxType, setNewPortfolioTaxType] = useState("pre-tax");
+
+  const maxPortfolios = features?.maxPortfolios ?? 1;
+  const atPortfolioLimit = isFree && portfolios.length >= maxPortfolios;
 
   const handleCreatePortfolio = () => {
     if (!newPortfolioName.trim()) return;
@@ -107,39 +112,50 @@ export default function Portfolio() {
           </button>
         </div>
 
-        <div className="glass-panel p-4 rounded-2xl">
-          <div className="flex flex-col sm:flex-row gap-3">
-            <input
-              type="text"
-              placeholder="New portfolio name..."
-              value={newPortfolioName}
-              onChange={(e) => setNewPortfolioName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleCreatePortfolio()}
-              className="flex-1 p-3 bg-muted rounded-xl border-none focus:ring-2 focus:ring-primary text-sm"
-              data-testid="input-portfolio-name"
-            />
-            <div className="flex gap-3">
-              <select
-                value={newPortfolioTaxType}
-                onChange={(e) => setNewPortfolioTaxType(e.target.value)}
-                className="flex-1 sm:flex-none p-3 bg-muted rounded-xl border-none focus:ring-2 focus:ring-primary text-sm"
-                data-testid="select-portfolio-tax-type"
-              >
-                <option value="pre-tax">Pre-Tax</option>
-                <option value="roth">Roth (Post-Tax)</option>
-                <option value="taxable">Taxable</option>
-              </select>
-              <button
-                onClick={handleCreatePortfolio}
-                disabled={createPortfolio.isPending || !newPortfolioName.trim()}
-                className="px-5 py-3 bg-primary text-primary-foreground rounded-xl font-semibold text-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
-                data-testid="button-create-portfolio"
-              >
-                <Plus size={16} />
-              </button>
+        {atPortfolioLimit ? (
+          <TierGate
+            requiredTier="plus"
+            featureName="Multiple Portfolios"
+            description="Free accounts support 1 portfolio with up to 10 holdings. Upgrade to Plus for unlimited portfolios and holdings."
+          >
+            {/* gate blocks children — nothing shown here */}
+            <></>
+          </TierGate>
+        ) : (
+          <div className="glass-panel p-4 rounded-2xl">
+            <div className="flex flex-col sm:flex-row gap-3">
+              <input
+                type="text"
+                placeholder="New portfolio name..."
+                value={newPortfolioName}
+                onChange={(e) => setNewPortfolioName(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleCreatePortfolio()}
+                className="flex-1 p-3 bg-muted rounded-xl border-none focus:ring-2 focus:ring-primary text-sm"
+                data-testid="input-portfolio-name"
+              />
+              <div className="flex gap-3">
+                <select
+                  value={newPortfolioTaxType}
+                  onChange={(e) => setNewPortfolioTaxType(e.target.value)}
+                  className="flex-1 sm:flex-none p-3 bg-muted rounded-xl border-none focus:ring-2 focus:ring-primary text-sm"
+                  data-testid="select-portfolio-tax-type"
+                >
+                  <option value="pre-tax">Pre-Tax</option>
+                  <option value="roth">Roth (Post-Tax)</option>
+                  <option value="taxable">Taxable</option>
+                </select>
+                <button
+                  onClick={handleCreatePortfolio}
+                  disabled={createPortfolio.isPending || !newPortfolioName.trim()}
+                  className="px-5 py-3 bg-primary text-primary-foreground rounded-xl font-semibold text-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
+                  data-testid="button-create-portfolio"
+                >
+                  <Plus size={16} />
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {portfolios.length === 0 ? (
           <div className="glass-panel p-12 rounded-2xl text-center">
@@ -201,6 +217,7 @@ function PortfolioCard({
   const updateHolding = useUpdateHolding();
   const deleteHolding = useDeleteHolding();
   const { toast } = useToast();
+  const { isPlusOrHigher, isFree, features } = useTier();
 
   const [symbol, setSymbol] = useState("");
   const [shares, setShares] = useState("");
@@ -213,6 +230,10 @@ function PortfolioCard({
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [analysisOpen, setAnalysisOpen] = useState(true);
+  const [showAnalysisGate, setShowAnalysisGate] = useState(false);
+
+  const maxHoldings = features?.maxHoldingsPerPortfolio ?? 10;
+  const atHoldingsLimit = isFree && holdings.length >= maxHoldings;
 
   const startEditing = (h: any) => {
     setEditingId(h.id);
@@ -242,8 +263,14 @@ function PortfolioCard({
   };
 
   const handleAnalyze = async () => {
+    // If free tier, show the upgrade gate instead of calling the API
+    if (!isPlusOrHigher) {
+      setShowAnalysisGate(true);
+      return;
+    }
     setAnalysisLoading(true);
     setAnalysisError(null);
+    setShowAnalysisGate(false);
     try {
       const res = await fetch(`/api/portfolios/${portfolio.id}/analyze`, {
         method: "POST",
@@ -252,10 +279,16 @@ function PortfolioCard({
       });
       if (!res.ok) {
         const data = await res.json();
+        // Backend tier check — show gate UI instead of error toast
+        if (res.status === 403 && data.requiredTier) {
+          setShowAnalysisGate(true);
+          return;
+        }
         throw new Error(data.message || "Analysis failed");
       }
       const data = await res.json();
       setAnalysis(data);
+      setShowAnalysisGate(false);
     } catch (e: any) {
       setAnalysisError(e.message || "Something went wrong");
       toast({ title: "Analysis Error", description: e.message, variant: "destructive" });
@@ -330,10 +363,10 @@ function PortfolioCard({
               onClick={handleAnalyze}
               disabled={analysisLoading || holdings.length === 0}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-primary/30 text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
-              title="AI Portfolio Analysis"
+              title={isPlusOrHigher ? "AI Portfolio Analysis" : "Upgrade to Plus for AI Analysis"}
               data-testid={`button-analyze-portfolio-${portfolio.id}`}
             >
-              {analysisLoading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+              {analysisLoading ? <Loader2 size={14} className="animate-spin" /> : isPlusOrHigher ? <Sparkles size={14} /> : <Lock size={14} />}
               {analysisLoading ? "Analyzing..." : "Analyze"}
             </button>
             <select
@@ -423,13 +456,25 @@ function PortfolioCard({
           />
           <button
             onClick={handleAddHolding}
-            disabled={addHolding.isPending || !symbol || !shares || !costBasis}
+            disabled={addHolding.isPending || !symbol || !shares || !costBasis || atHoldingsLimit}
             className="px-4 py-2 bg-primary text-primary-foreground rounded-lg font-semibold text-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
             data-testid={`button-add-holding-${portfolio.id}`}
           >
             {addHolding.isPending ? "..." : "Add"}
           </button>
         </div>
+
+        {atHoldingsLimit && (
+          <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 px-4 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-sm text-indigo-600 dark:text-indigo-400">
+              <Lock size={14} />
+              <span>Free plan limit: {maxHoldings} holdings per portfolio.</span>
+            </div>
+            <a href="/pricing" className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap">
+              Upgrade to Plus →
+            </a>
+          </div>
+        )}
 
         {isLoading ? (
           <div className="flex justify-center py-4">
@@ -611,6 +656,18 @@ function PortfolioCard({
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {showAnalysisGate && (
+          <div className="mt-4">
+            <TierGate
+              requiredTier="plus"
+              featureName="AI Portfolio Analysis"
+              description="Get an AI-powered risk score, letter grade, target allocation comparison, and personalized observations — all calibrated to your retirement timeline."
+            >
+              <></>
+            </TierGate>
           </div>
         )}
 

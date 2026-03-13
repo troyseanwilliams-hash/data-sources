@@ -18,6 +18,7 @@ import {
   Sun,
   Moon
 } from "lucide-react";
+import { TierBadge } from "@/components/ui/TierGate";
 import { useAuth } from "@/hooks/use-auth";
 import { useTheme } from "@/components/ThemeProvider";
 
