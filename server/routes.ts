@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import type { Server } from "http";
 import { storage } from "./storage";
+import { db, pool } from "./db";
 import { api } from "@shared/routes";
 import { z } from "zod";
 import { setupAuth, registerAuthRoutes, registerUserEndpoint } from "./replit_integrations/auth";
@@ -32,23 +33,105 @@ export async function registerRoutes(
   registerChatRoutes(app);
   registerImageRoutes(app);
 
+  // ── Trial columns migration (idempotent — runs on every boot) ─────────────
+  try {
+    await pool.query(`
+      ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS trial_tier     VARCHAR,
+        ADD COLUMN IF NOT EXISTS trial_ends_at  TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS trial_used     BOOLEAN DEFAULT FALSE
+    `);
+  } catch (e) {
+    console.warn("[migration] trial columns:", (e as any).message);
+  }
+
   // ── T001: Tier info endpoint ─────────────────────────────────────────────
-  // GET /api/user/tier — returns current user's tier + feature flags
+  // GET /api/user/tier — returns current user's tier + feature flags + trial info
   app.get("/api/user/tier", isAuthenticated, async (req: any, res) => {
     try {
       const user = await authStorage.getUser(req.user.claims.sub);
       if (!user) return res.status(401).json({ message: "Unauthorized" });
+
       const { getFeaturesForTier } = await import("./tiers");
-      const features = getFeaturesForTier(user.tier);
-      res.json({ tier: user.tier ?? "free", features });
+
+      const now = new Date();
+      const trialActive = !!(user as any).trialTier &&
+        (user as any).trialEndsAt &&
+        new Date((user as any).trialEndsAt) > now;
+
+      const effectiveTier = trialActive ? (user as any).trialTier : (user.tier ?? "free");
+      const features = getFeaturesForTier(effectiveTier);
+
+      const trialEndsAt = (user as any).trialEndsAt ? new Date((user as any).trialEndsAt) : null;
+      const trialDaysLeft = trialActive && trialEndsAt
+        ? Math.max(0, Math.ceil((trialEndsAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)))
+        : null;
+
+      res.json({
+        tier: effectiveTier,
+        baseTier: user.tier ?? "free",
+        features,
+        trial: trialActive ? {
+          active: true,
+          tier: (user as any).trialTier,
+          endsAt: trialEndsAt,
+          daysLeft: trialDaysLeft,
+        } : {
+          active: false,
+          tier: (user as any).trialTier ?? undefined,
+          endsAt: trialEndsAt ?? undefined,
+        },
+        trialUsed: !!(user as any).trialUsed,
+      });
     } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ── Trial: Start 7-day free trial ────────────────────────────────────────
+  // POST /api/trial/start — body: { tier: "plus" | "pro" }
+  app.post("/api/trial/start", isAuthenticated, async (req: any, res) => {
+    try {
+      const { tier } = req.body as { tier: string };
+      if (!["plus", "pro"].includes(tier)) {
+        return res.status(400).json({ message: "Trial tier must be 'plus' or 'pro'." });
+      }
+
+      const user = await authStorage.getUser(req.user.claims.sub);
+      if (!user) return res.status(401).json({ message: "Unauthorized" });
+
+      if (user.tier === "plus" || user.tier === "pro") {
+        return res.status(409).json({ message: "You already have an active paid plan." });
+      }
+
+      if ((user as any).trialUsed) {
+        return res.status(409).json({ message: "Free trial has already been used on this account." });
+      }
+
+      const now = new Date();
+      if ((user as any).trialTier && (user as any).trialEndsAt && new Date((user as any).trialEndsAt) > now) {
+        return res.status(409).json({ message: "A free trial is already active on this account." });
+      }
+
+      const trialEndsAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+      await pool.query(
+        `UPDATE users SET trial_tier = $1, trial_ends_at = $2, trial_used = TRUE, updated_at = NOW() WHERE id = $3`,
+        [tier, trialEndsAt, req.user.claims.sub]
+      );
+
+      res.json({
+        message: "Trial started",
+        trial: { tier, endsAt: trialEndsAt, daysLeft: 7 },
+      });
+    } catch (e: any) {
+      console.error("[trial/start]", e);
       res.status(500).json({ message: e.message });
     }
   });
 
   // ── T001: Admin endpoint to manually set a user's tier (dev/admin use) ──
   // PATCH /api/user/tier — body: { tier: "free" | "plus" | "pro" }
-  // Restricted to development mode only to prevent privilege escalation
   if (process.env.NODE_ENV !== "production") {
     app.patch("/api/user/tier", isAuthenticated, async (req: any, res) => {
       try {

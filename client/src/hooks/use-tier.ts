@@ -1,11 +1,8 @@
 /**
- * T001 — Frontend tier hook
- *
- * Provides the current user's tier and feature flags.
- * Mirrors server/tiers.ts on the client side.
+ * T001 / T010 — Frontend tier hook (updated with trial support)
  */
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 export type Tier = "free" | "plus" | "pro";
 
@@ -22,9 +19,19 @@ export interface TierFeatures {
   pdfExport: boolean;
 }
 
+interface TrialInfo {
+  active: boolean;
+  tier?: Tier;
+  endsAt?: string;
+  daysLeft?: number;
+}
+
 interface TierData {
   tier: Tier;
+  baseTier: Tier;
   features: TierFeatures;
+  trial: TrialInfo;
+  trialUsed: boolean;
 }
 
 const TIER_RANK: Record<Tier, number> = { free: 0, plus: 1, pro: 2 };
@@ -52,18 +59,38 @@ async function fetchTierData(): Promise<TierData> {
 }
 
 export function useTier() {
+  const queryClient = useQueryClient();
   const { data, isLoading } = useQuery<TierData>({
     queryKey: ["/api/user/tier"],
     queryFn: fetchTierData,
-    staleTime: 5 * 60 * 1000, // 5 min — tier doesn't change often
+    staleTime: 60 * 1000,
     retry: false,
   });
 
-  const tier = data?.tier ?? "free";
-  const features = data?.features;
+  const tier       = data?.tier ?? "free";
+  const baseTier   = data?.baseTier ?? "free";
+  const features   = data?.features;
+  const trial      = data?.trial ?? { active: false };
+  const trialUsed  = data?.trialUsed ?? false;
+
+  const startTrial = async (trialTier: "plus" | "pro") => {
+    const res = await fetch("/api/trial/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ tier: trialTier }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ message: "Failed to start trial" }));
+      throw new Error(err.message);
+    }
+    await queryClient.invalidateQueries({ queryKey: ["/api/user/tier"] });
+    return res.json();
+  };
 
   return {
     tier,
+    baseTier,
     features,
     isLoading,
     isFree: tier === "free",
@@ -73,5 +100,11 @@ export function useTier() {
     isProOrHigher: tierAtLeast(tier, "pro"),
     tierLabel: TIER_LABELS[tier],
     tierColor: TIER_COLORS[tier],
+    trial,
+    trialUsed,
+    isOnTrial: trial.active,
+    trialDaysLeft: trial.daysLeft ?? null,
+    trialTier: trial.tier ?? null,
+    startTrial,
   };
 }

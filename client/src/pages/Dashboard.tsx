@@ -8,6 +8,7 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis, Cartes
 import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "@/components/ThemeProvider";
 import { ReportDownloadButton } from "@/components/ui/ReportDownloadButton";
+import { TrialBanner } from "@/components/ui/TrialBanner";
 
 function useChartStyles() {
   const { theme } = useTheme();
@@ -257,6 +258,7 @@ export default function Dashboard() {
     <AppLayout>
       <div className="space-y-8">
         <StockTicker />
+        <TrialBanner />
 
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div>

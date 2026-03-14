@@ -14,11 +14,12 @@ GlidePathway is a personal finance and retirement planning web application. It h
 
 ## Tier System (T001)
 - **Free**: 1 portfolio, 10 holdings max, basic dashboard
-- **Plus ($9/mo)**: Unlimited portfolios/holdings, AI portfolio analysis, advanced planning panel, PDF report export
-- **Pro ($29/mo)**: All Plus features + What-If scenarios, Monte Carlo simulation, withdrawal planner, spousal coordination, AI financial chat
+- **Plus ($9/mo, $7/mo annual)**: Unlimited portfolios/holdings, AI portfolio analysis, advanced planning panel, PDF report export
+- **Pro ($29/mo, $22/mo annual)**: All Plus features + What-If scenarios, Monte Carlo simulation, withdrawal planner, spousal coordination, AI financial chat
+- **7-Day Free Trial**: Users can start one trial of Plus or Pro (one-time, no credit card). Trial columns: trialTier, trialEndsAt, trialUsed on users table. POST /api/trial/start starts a trial. GET /api/user/tier resolves effective tier (trial overrides base if active).
 - Backend: `server/tiers.ts` (tier definitions, requireTier middleware, feature flags)
-- Frontend: `client/src/hooks/use-tier.ts` (useTier hook), `client/src/components/ui/TierGate.tsx` (gating component)
-- Tier endpoint: GET /api/user/tier, PATCH /api/user/tier (admin)
+- Frontend: `client/src/hooks/use-tier.ts` (useTier hook with trial support, startTrial function), `client/src/components/ui/TierGate.tsx` (gating component with trial CTA + feature bullets), `client/src/components/ui/TrialBanner.tsx` (active/expired trial banner on Dashboard)
+- Tier endpoint: GET /api/user/tier (returns tier + baseTier + trial info + trialUsed), PATCH /api/user/tier (dev tier switch)
 
 ## Key Files
 - `shared/schema.ts` - All DB table definitions (assets, debts, subscriptions, intakeForms, portfolios, portfolioHoldings) + re-exports from models/

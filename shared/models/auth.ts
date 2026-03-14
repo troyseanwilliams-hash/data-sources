@@ -28,6 +28,9 @@ export const users = pgTable("users", {
   emailOptIn: boolean("email_opt_in").default(false),
   welcomeCompleted: boolean("welcome_completed").default(false),
   tier: varchar("tier").default("free"),
+  trialTier: varchar("trial_tier"),
+  trialEndsAt: timestamp("trial_ends_at"),
+  trialUsed: boolean("trial_used").default(false),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
