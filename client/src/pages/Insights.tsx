@@ -1,13 +1,64 @@
 import { useState } from "react";
-import { useGenerateInsights } from "@/hooks/use-finance";
+import { useGenerateInsights, useIntake, usePortfolios } from "@/hooks/use-finance";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Lightbulb, Sparkles, RefreshCw, Printer, ShieldAlert } from "lucide-react";
 import logoIcon from "@assets/glidepathway-logo-icon.png";
 import { motion } from "framer-motion";
+import { useQuery } from "@tanstack/react-query";
+import { TierGate } from "@/components/ui/TierGate";
+import { AdvancedPlanningPanel } from "@/components/ui/AdvancedPlanningPanel";
+import { WhatIfPanel } from "@/components/ui/WhatIfPanel";
+import { MonteCarloPanel } from "@/components/ui/MonteCarloPanel";
+import { WithdrawalPlannerPanel } from "@/components/ui/WithdrawalPlannerPanel";
+import { SpouseCoordPanel } from "@/components/ui/SpouseCoordPanel";
+import { ReportDownloadButton } from "@/components/ui/ReportDownloadButton";
+import { useAssets } from "@/hooks/use-finance";
+
+function useAllUserHoldings() {
+  return useQuery({
+    queryKey: ["/api/portfolios/all-holdings"],
+    queryFn: async () => {
+      const res = await fetch("/api/portfolios/all-holdings", { credentials: "include" });
+      if (!res.ok) return [];
+      return res.json();
+    },
+  });
+}
 
 export default function Insights() {
   const [insights, setInsights] = useState<string | null>(null);
   const generateMutation = useGenerateInsights();
+
+  const { data: intake, isLoading: loadingIntake } = useIntake();
+  const { data: assets = [], isLoading: loadingAssets } = useAssets();
+  const { data: portfoliosList = [], isLoading: loadingPortfolios } = usePortfolios();
+  const { data: allHoldings = [], isLoading: loadingHoldings } = useAllUserHoldings();
+
+  const retirementSavings = Number(intake?.currentRetirementSavings || 0);
+
+  const netWorthPortfolios = portfoliosList.filter((p: any) => p.includeInNetWorth);
+  const netWorthPortfolioIds = new Set(netWorthPortfolios.map((p: any) => p.id));
+  const portfolioTaxTypes: Record<number, string> = {};
+  portfoliosList.forEach((p: any) => { portfolioTaxTypes[p.id] = p.taxType || "pre-tax"; });
+
+  let portfolioValue = 0;
+  let portfolioValuePreTax = 0;
+  let portfolioValueRoth = 0;
+  let portfolioValueTaxable = 0;
+  (allHoldings as any[]).forEach((h: any) => {
+    if (netWorthPortfolioIds.has(h.portfolioId)) {
+      const val = Number(h.shares) * Number(h.currentPrice);
+      portfolioValue += val;
+      const tt = portfolioTaxTypes[h.portfolioId] || "pre-tax";
+      if (tt === "roth") portfolioValueRoth += val;
+      else if (tt === "taxable") portfolioValueTaxable += val;
+      else portfolioValuePreTax += val;
+    }
+  });
+
+  const totalAssets = assets.reduce((sum: number, a: any) => sum + Number(a.value), 0) + Number(intake?.primaryHomeValue || 0);
+
+  const dataLoading = loadingIntake || loadingAssets || loadingPortfolios || loadingHoldings;
 
   const handleGenerate = async () => {
     try {
@@ -20,7 +71,7 @@ export default function Insights() {
 
   return (
     <AppLayout>
-      <div className="max-w-4xl mx-auto" id="insights-content">
+      <div className="max-w-4xl mx-auto space-y-8" id="insights-content">
         <div className="print-header hidden">
           <div className="flex items-center gap-3 mb-2">
             <img src={logoIcon} alt="" className="h-10 w-10 object-contain" />
@@ -35,11 +86,12 @@ export default function Insights() {
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4 no-print">
           <div>
             <h1 className="text-3xl font-display font-bold text-foreground tracking-tight flex items-center gap-2">
-              <Sparkles className="text-primary" /> Retirement Glidepath Analysis
+              <Sparkles className="text-primary" /> Retirement Planning
             </h1>
-            <p className="text-muted-foreground mt-1">Your AI-powered roadmap to a successful retirement.</p>
+            <p className="text-muted-foreground mt-1">Deep-dive tools and AI analysis for your retirement roadmap.</p>
           </div>
           <div className="flex items-center gap-2">
+            <ReportDownloadButton />
             {insights && (
               <button
                 onClick={() => window.print()}
@@ -58,7 +110,7 @@ export default function Insights() {
               {generateMutation.isPending ? (
                 <><RefreshCw size={18} className="animate-spin" /> Analyzing...</>
               ) : (
-                <><Lightbulb size={18} /> {insights ? "Refresh Analysis" : "Generate Report"}</>
+                <><Lightbulb size={18} /> {insights ? "Refresh Analysis" : "Generate AI Report"}</>
               )}
             </button>
           </div>
@@ -142,6 +194,74 @@ export default function Insights() {
             </button>
           </div>
         )}
+
+        <TierGate
+          requiredTier="plus"
+          featureName="Advanced Planning"
+          description="Unlock detailed tax impact modeling, healthcare cost trajectories, and a year-by-year retirement breakdown — all calibrated to your inflation, tax rate, and Social Security timeline."
+        >
+          <AdvancedPlanningPanel
+            intake={intake}
+            portfolioValuePreTax={portfolioValuePreTax}
+            portfolioValueRoth={portfolioValueRoth}
+            portfolioValueTaxable={portfolioValueTaxable}
+            retirementSavings={retirementSavings}
+            totalAssets={totalAssets}
+          />
+        </TierGate>
+
+        <TierGate
+          requiredTier="pro"
+          featureName="What-If Scenario Modeling"
+          description="Drag sliders to instantly see how retiring earlier, changing your return rate, adjusting contributions, or delaying Social Security reshapes your entire retirement glidepath."
+        >
+          <WhatIfPanel
+            intake={intake}
+            portfolioValue={portfolioValue}
+            retirementSavings={retirementSavings}
+            totalAssets={totalAssets}
+          />
+        </TierGate>
+
+        <TierGate
+          requiredTier="pro"
+          featureName="Monte Carlo Simulation"
+          description="Run 1,000 randomized simulations of your retirement using your risk profile's volatility — and see the full distribution of outcomes, your plan's success rate, and worst-case scenarios."
+        >
+          <MonteCarloPanel
+            intake={intake}
+            portfolioValue={portfolioValue}
+            retirementSavings={retirementSavings}
+            totalAssets={totalAssets}
+          />
+        </TierGate>
+
+        <TierGate
+          requiredTier="pro"
+          featureName="Tax-Optimized Withdrawal Strategy"
+          description="See exactly which accounts to draw from each year, when to execute Roth conversions, how RMDs will affect your tax bracket, and your projected net after-tax retirement income."
+        >
+          <WithdrawalPlannerPanel
+            intake={intake}
+            portfolioValuePreTax={portfolioValuePreTax}
+            portfolioValueRoth={portfolioValueRoth}
+            portfolioValueTaxable={portfolioValueTaxable}
+            retirementSavings={retirementSavings}
+          />
+        </TierGate>
+
+        <TierGate
+          requiredTier="pro"
+          featureName="Spousal Coordination Planning"
+          description="Coordinate two retirements, optimize Social Security claiming for both spouses, analyze survivor benefits, and bridge the income gap between staggered retirement dates."
+        >
+          <SpouseCoordPanel
+            intake={intake}
+            portfolioValue={portfolioValue}
+            retirementSavings={retirementSavings}
+            totalAssets={totalAssets}
+          />
+        </TierGate>
       </div>
     </AppLayout>
   );

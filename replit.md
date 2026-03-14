@@ -46,7 +46,8 @@ GlidePathway is a personal finance and retirement planning web application. It h
 ## Frontend Pages
 - `client/src/pages/Login.tsx` - Login page with email/password form
 - `client/src/pages/Register.tsx` - Registration page with email/password form
-- `client/src/pages/Dashboard.tsx` - Main dashboard with all tier-gated panels
+- `client/src/pages/Dashboard.tsx` - Financial overview: stat cards, glidepath chart, income breakdown, asset allocation
+- `client/src/pages/Insights.tsx` - Retirement planning hub: AI analysis + all 5 tier-gated planning panels (Advanced Planning, What-If, Monte Carlo, Withdrawal Planner, Spousal Coordination) + PDF report download
 - `client/src/pages/Portfolio.tsx` - Portfolio management with AI analysis (Plus)
 - `client/src/App.tsx` - Frontend routing with ProtectedRoute guards
 - `client/src/index.css` - Full theme (light/dark CSS vars, glass-panel, ticker animation)
