@@ -1,4 +1,4 @@
-import { ReactNode } from "react";
+import { ReactNode, useState, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import { 
   LayoutDashboard, 
@@ -9,6 +9,8 @@ import {
   Briefcase,
   BadgeDollarSign,
   LogOut,
+  MoreHorizontal,
+  X,
 } from "lucide-react";
 import logoIcon from "@assets/glidepathway-logo-icon.png";
 import {
@@ -26,6 +28,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [location]);
 
   const navItems = [
     { name: "Overview", href: "/", icon: LayoutDashboard },
@@ -37,6 +44,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
     { name: "Profile", href: "/profile", icon: UserCircle },
     { name: "Pricing", href: "/pricing", icon: BadgeDollarSign },
   ];
+
+  const mobileMainItems = navItems.slice(0, 4);
+  const mobileMoreItems = navItems.slice(4);
+
+  const isMoreActive = mobileMoreItems.some(item => location === item.href);
 
   return (
     <div className="min-h-screen bg-background flex flex-col h-screen overflow-hidden">
@@ -126,9 +138,52 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </main>
       </div>
 
+      {/* Mobile More Menu Overlay */}
+      {moreOpen && (
+        <div className="md:hidden fixed inset-0 z-[60]" onClick={() => setMoreOpen(false)}>
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
+          <div 
+            className="absolute bottom-[72px] left-4 right-4 bg-background rounded-2xl border border-border/50 shadow-xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border/30">
+              <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">More</span>
+              <button 
+                onClick={() => setMoreOpen(false)} 
+                className="p-1 rounded-lg hover:bg-muted/50 text-muted-foreground"
+                data-testid="button-close-more-menu"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-2">
+              {mobileMoreItems.map((item) => {
+                const isActive = location === item.href;
+                return (
+                  <Link
+                    key={item.name}
+                    href={item.href}
+                    onClick={() => setMoreOpen(false)}
+                    className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all text-sm font-medium ${
+                      isActive 
+                        ? "bg-primary/10 text-primary" 
+                        : "text-foreground hover:bg-muted/50"
+                    }`}
+                    data-testid={`link-more-${item.name.toLowerCase()}`}
+                  >
+                    <item.icon size={18} className={isActive ? "text-primary" : "opacity-70"} />
+                    {item.name}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Mobile Bottom Nav */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 glass-panel border-t border-border/50 rounded-none z-50 px-2 py-2 flex items-center justify-around pb-safe">
-        {navItems.map((item) => {
+        {mobileMainItems.map((item) => {
           const isActive = location === item.href;
           return (
             <Link 
@@ -145,6 +200,18 @@ export function AppLayout({ children }: { children: ReactNode }) {
             </Link>
           );
         })}
+        <button
+          onClick={() => setMoreOpen(!moreOpen)}
+          className={`flex flex-col items-center justify-center p-2 rounded-xl transition-all ${
+            isMoreActive || moreOpen ? "text-primary" : "text-muted-foreground"
+          }`}
+          data-testid="button-more-menu"
+        >
+          <div className={`p-1.5 rounded-lg ${isMoreActive || moreOpen ? "bg-primary/10" : ""}`}>
+            <MoreHorizontal size={20} />
+          </div>
+          <span className="text-[10px] font-medium mt-1">More</span>
+        </button>
       </nav>
     </div>
   );
