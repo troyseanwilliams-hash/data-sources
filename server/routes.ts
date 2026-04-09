@@ -268,8 +268,12 @@ export async function registerRoutes(
   app.post(api.intake.submit.path, isAuthenticated, async (req: any, res) => {
     try {
       const optionalIntOrNull = z.preprocess(
-        (val) => (val === "" || val === null || val === undefined ? null : val),
-        z.coerce.number().nullable().optional()
+        (val) => {
+          if (val === "" || val === null || val === undefined) return null;
+          const n = Number(val);
+          return isNaN(n) ? val : Math.round(n);
+        },
+        z.coerce.number().int().nullable().optional()
       );
       const optionalNumericOrNull = z.preprocess(
         (val) => (val === "" || val === null || val === undefined ? null : String(val)),
@@ -277,14 +281,14 @@ export async function registerRoutes(
       );
 
       const inputSchema = api.intake.submit.input.extend({
-        age: z.coerce.number(),
+        age: z.preprocess((v) => { const n = Number(v); return isNaN(n) ? v : Math.round(n); }, z.coerce.number().int()),
         monthlyIncome: z.coerce.string().optional().default("0"),
         currentIncome: optionalNumericOrNull,
         currentIncomeFrequency: z.string().optional(),
         spouseCurrentIncome: optionalNumericOrNull,
         spouseCurrentIncomeFrequency: z.string().optional(),
         spouseAge: optionalIntOrNull,
-        targetRetirementAge: z.coerce.number(),
+        targetRetirementAge: z.preprocess((v) => { const n = Number(v); return isNaN(n) ? v : Math.round(n); }, z.coerce.number().int()),
         spouseTargetRetirementAge: optionalIntOrNull,
         planningType: z.string().optional(),
         yearsUntilSocialSecurity: optionalIntOrNull,

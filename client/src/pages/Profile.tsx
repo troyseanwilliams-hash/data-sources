@@ -149,7 +149,8 @@ export default function Profile() {
                     <label className="text-xs font-bold uppercase text-muted-foreground">Your Age</label>
                     <input 
                       data-testid="input-age"
-                      type="number" 
+                      type="number"
+                      step="1"
                       value={formData.age} 
                       onChange={e => updateField('age', e.target.value)}
                       className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
@@ -159,7 +160,8 @@ export default function Profile() {
                     <label className="text-xs font-bold uppercase text-muted-foreground">Spouse Age</label>
                     <input 
                       data-testid="input-spouse-age"
-                      type="number" 
+                      type="number"
+                      step="1"
                       value={formData.spouseAge} 
                       onChange={e => updateField('spouseAge', e.target.value)}
                       className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
@@ -171,7 +173,8 @@ export default function Profile() {
                     <label className="text-xs font-bold uppercase text-muted-foreground">Your TRA*</label>
                     <input 
                       data-testid="input-target-retirement-age"
-                      type="number" 
+                      type="number"
+                      step="1"
                       value={formData.targetRetirementAge} 
                       onChange={e => updateField('targetRetirementAge', e.target.value)}
                       className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
@@ -181,7 +184,8 @@ export default function Profile() {
                     <label className="text-xs font-bold uppercase text-muted-foreground">Spouse TRA*</label>
                     <input 
                       data-testid="input-spouse-target-retirement-age"
-                      type="number" 
+                      type="number"
+                      step="1"
                       value={formData.spouseTargetRetirementAge} 
                       onChange={e => updateField('spouseTargetRetirementAge', e.target.value)}
                       className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
@@ -434,7 +438,8 @@ export default function Profile() {
                         <label className="text-[10px] font-bold uppercase text-muted-foreground">SS Start Age</label>
                         <input 
                           data-testid="input-social-security-start-age"
-                          type="number" 
+                          type="number"
+                          step="1"
                           value={formData.socialSecurityStartAge} 
                           onChange={e => updateField('socialSecurityStartAge', e.target.value)}
                           placeholder="62-70"
@@ -460,7 +465,8 @@ export default function Profile() {
                         <label className="text-[10px] font-bold uppercase text-muted-foreground">SS Start Age</label>
                         <input 
                           data-testid="input-spouse-social-security-start-age"
-                          type="number" 
+                          type="number"
+                          step="1"
                           value={formData.spouseSocialSecurityStartAge} 
                           onChange={e => updateField('spouseSocialSecurityStartAge', e.target.value)}
                           placeholder="62-70"
@@ -532,6 +538,7 @@ export default function Profile() {
                       <input
                         data-testid="input-medicare-eligibility-age"
                         type="number"
+                        step="1"
                         value={formData.medicareEligibilityAge}
                         onChange={e => updateField('medicareEligibilityAge', e.target.value)}
                         className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
@@ -596,6 +603,7 @@ export default function Profile() {
                       <input
                         data-testid="input-long-term-care-start-age"
                         type="number"
+                        step="1"
                         value={formData.longTermCareStartAge}
                         onChange={e => updateField('longTermCareStartAge', e.target.value)}
                         className="w-full p-2 bg-muted rounded-md border-none focus:ring-2 focus:ring-primary"
