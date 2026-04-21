@@ -1,33 +1,173 @@
+import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { motion } from "framer-motion";
 import { ArrowRight, ShieldCheck, LineChart, Target, Zap, Sparkles, Sun, Moon } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from "recharts";
 import { useTheme } from "@/components/ThemeProvider";
 import { MarketIndexCards } from "@/components/MarketIndexCards";
+import { ssBenefitAtAge, fraEquivalent } from "@/lib/socialSecurity";
 import logoIcon from "@assets/glidepathway-logo-icon.png";
-
-const retirementIncomeData = (() => {
-  const data = [];
-  for (let age = 60; age <= 90; age++) {
-    const portfolio = age < 67 ? 82000 - (age - 60) * 1500 : Math.max(28000, 60000 - (age - 67) * 1200);
-    const socialSecurity = age >= 67 ? 36000 + (age - 67) * 600 : 0;
-    const spouseSS = age >= 70 ? 24000 + (age - 70) * 400 : 0;
-    const pension = age >= 65 ? 12000 : 0;
-    data.push({
-      age,
-      Portfolio: portfolio,
-      "Social Security": socialSecurity,
-      "Spouse SS": spouseSS,
-      Pension: pension,
-    });
-  }
-  return data;
-})();
 
 const formatCurrency = (val: number) => {
   if (val >= 1000) return `$${(val / 1000).toFixed(0)}k`;
-  return `$${val}`;
+  return `$${Math.round(val)}`;
 };
+
+function buildIncomeData(opts: {
+  retireAge: number;
+  ssClaimAge: number;
+  spouseSsClaimAge: number;
+  ssFraBase: number;
+  spouseSsFraBase: number;
+  pensionAge: number;
+  pensionAnnual: number;
+  portfolioBaseAnnual: number;
+}) {
+  const {
+    retireAge, ssClaimAge, spouseSsClaimAge,
+    ssFraBase, spouseSsFraBase,
+    pensionAge, pensionAnnual, portfolioBaseAnnual,
+  } = opts;
+
+  const ssAnnual = ssBenefitAtAge(ssFraBase, ssClaimAge) * 12;
+  const spouseSsAnnual = ssBenefitAtAge(spouseSsFraBase, spouseSsClaimAge) * 12;
+
+  const data = [];
+  for (let age = 60; age <= 90; age++) {
+    const yrsIn = Math.max(0, age - retireAge);
+    const portfolio = age >= retireAge
+      ? portfolioBaseAnnual * Math.pow(1.025, yrsIn)
+      : 0;
+    data.push({
+      age,
+      Portfolio: Math.round(portfolio),
+      "Social Security": age >= ssClaimAge ? Math.round(ssAnnual) : 0,
+      "Spouse SS": age >= spouseSsClaimAge ? Math.round(spouseSsAnnual) : 0,
+      Pension: age >= pensionAge ? pensionAnnual : 0,
+    });
+  }
+  return data;
+}
+
+function RetirementIncomeChart() {
+  const [retireAge, setRetireAge] = useState(67);
+  const [ssClaimAge, setSsClaimAge] = useState(67);
+  const [spouseSsClaimAge, setSpouseSsClaimAge] = useState(67);
+
+  const ssMonthlyAtFRA = 3000;
+  const spouseSsMonthlyAtFRA = 2000;
+
+  const data = useMemo(() => buildIncomeData({
+    retireAge,
+    ssClaimAge,
+    spouseSsClaimAge,
+    ssFraBase: ssMonthlyAtFRA,
+    spouseSsFraBase: spouseSsMonthlyAtFRA,
+    pensionAge: 65,
+    pensionAnnual: 12000,
+    portfolioBaseAnnual: 50000,
+  }), [retireAge, ssClaimAge, spouseSsClaimAge]);
+
+  const peakRow = data.reduce((max, r) => {
+    const t = r.Portfolio + r["Social Security"] + r["Spouse SS"] + r.Pension;
+    return t > max.total ? { age: r.age, total: t } : max;
+  }, { age: 0, total: 0 });
+
+  const sliders: { label: string; value: number; setter: (n: number) => void; min: number; max: number; testId: string }[] = [
+    { label: "Retirement Age", value: retireAge, setter: setRetireAge, min: 55, max: 75, testId: "slider-retirement-age" },
+    { label: "Your SS Claim Age", value: ssClaimAge, setter: setSsClaimAge, min: 62, max: 70, testId: "slider-ss-claim-age" },
+    { label: "Spouse SS Claim Age", value: spouseSsClaimAge, setter: setSpouseSsClaimAge, min: 62, max: 70, testId: "slider-spouse-ss-claim-age" },
+  ];
+
+  return (
+    <div className="relative" data-testid="chart-retirement-income-container">
+      <div className="absolute inset-0 bg-primary/20 blur-3xl rounded-full" />
+      <div className="glass-panel p-6 rounded-3xl relative z-10 border-primary/20">
+        <div className="flex justify-between items-center mb-2">
+          <span className="font-bold uppercase tracking-widest text-[10px] text-primary">Retirement Income Projection</span>
+          <Sparkles size={20} className="text-primary" />
+        </div>
+        <p className="text-xs text-muted-foreground mb-4">Adjust the sliders to see how income shifts at different ages</p>
+
+        <div className="space-y-3 mb-4">
+          {sliders.map(s => (
+            <div key={s.label} className="space-y-1">
+              <div className="flex justify-between text-[11px]">
+                <span className="font-semibold text-foreground">{s.label}</span>
+                <span className="font-mono font-bold text-primary" data-testid={`${s.testId}-value`}>{s.value}</span>
+              </div>
+              <input
+                type="range"
+                min={s.min}
+                max={s.max}
+                step={1}
+                value={s.value}
+                onChange={(e) => s.setter(parseInt(e.target.value, 10))}
+                className="w-full h-1.5 bg-muted rounded-full appearance-none cursor-pointer accent-primary"
+                data-testid={s.testId}
+              />
+            </div>
+          ))}
+        </div>
+
+        <div className="h-[220px] w-full" data-testid="chart-retirement-income">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={data} margin={{ top: 5, right: 5, left: 0, bottom: 5 }}>
+              <defs>
+                <linearGradient id="colorPortfolio" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.8} />
+                  <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0.1} />
+                </linearGradient>
+                <linearGradient id="colorSS" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#6366f1" stopOpacity={0.8} />
+                  <stop offset="95%" stopColor="#6366f1" stopOpacity={0.1} />
+                </linearGradient>
+                <linearGradient id="colorSpouseSS" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#10b981" stopOpacity={0.8} />
+                  <stop offset="95%" stopColor="#10b981" stopOpacity={0.1} />
+                </linearGradient>
+                <linearGradient id="colorPension" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.8} />
+                  <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.1} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.3} />
+              <XAxis dataKey="age" tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} />
+              <YAxis tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} tickFormatter={formatCurrency} />
+              <Tooltip
+                contentStyle={{ backgroundColor: "hsl(var(--background))", border: "1px solid hsl(var(--border))", borderRadius: "8px", fontSize: "12px" }}
+                formatter={(value: number) => `$${Math.round(value).toLocaleString()}`}
+                labelFormatter={(age) => `Age ${age}`}
+              />
+              <Legend wrapperStyle={{ fontSize: "11px", paddingTop: "8px" }} iconType="circle" />
+              <Area type="monotone" dataKey="Portfolio" stackId="1" stroke="hsl(var(--primary))" fill="url(#colorPortfolio)" strokeWidth={2} />
+              <Area type="monotone" dataKey="Social Security" stackId="1" stroke="#6366f1" fill="url(#colorSS)" strokeWidth={2} />
+              <Area type="monotone" dataKey="Spouse SS" stackId="1" stroke="#10b981" fill="url(#colorSpouseSS)" strokeWidth={2} />
+              <Area type="monotone" dataKey="Pension" stackId="1" stroke="#f59e0b" fill="url(#colorPension)" strokeWidth={2} />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+
+        <div className="mt-4 pt-4 border-t border-border flex justify-around text-center">
+          <div>
+            <div className="text-xl font-bold font-display text-primary" data-testid="text-target-assets">$1.2M</div>
+            <div className="text-[10px] uppercase font-bold text-muted-foreground">Target Assets</div>
+          </div>
+          <div>
+            <div className="text-xl font-bold font-display text-indigo-500" data-testid="text-retire-age">{retireAge}</div>
+            <div className="text-[10px] uppercase font-bold text-muted-foreground">Retire Age</div>
+          </div>
+          <div>
+            <div className="text-xl font-bold font-display text-emerald-500" data-testid="text-monthly-income">
+              ${Math.round(peakRow.total / 12 / 1000)}k/mo
+            </div>
+            <div className="text-[10px] uppercase font-bold text-muted-foreground">Peak Income</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function Landing() {
   const { theme, toggleTheme } = useTheme();
@@ -160,83 +300,7 @@ export default function Landing() {
                 </div>
               </div>
               
-              <div className="relative" data-testid="chart-retirement-income-container">
-                <div className="absolute inset-0 bg-primary/20 blur-3xl rounded-full" />
-                <div className="glass-panel p-6 rounded-3xl relative z-10 border-primary/20">
-                  <div className="flex justify-between items-center mb-2">
-                    <span className="font-bold uppercase tracking-widest text-[10px] text-primary">Retirement Income Projection</span>
-                    <Sparkles size={20} className="text-primary" />
-                  </div>
-                  <p className="text-xs text-muted-foreground mb-4">Sample annual income across all sources</p>
-                  <div className="h-[280px] w-full" data-testid="chart-retirement-income">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={retirementIncomeData} margin={{ top: 5, right: 5, left: 0, bottom: 5 }}>
-                        <defs>
-                          <linearGradient id="colorPortfolio" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.8} />
-                            <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0.1} />
-                          </linearGradient>
-                          <linearGradient id="colorSS" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#6366f1" stopOpacity={0.8} />
-                            <stop offset="95%" stopColor="#6366f1" stopOpacity={0.1} />
-                          </linearGradient>
-                          <linearGradient id="colorSpouseSS" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#10b981" stopOpacity={0.8} />
-                            <stop offset="95%" stopColor="#10b981" stopOpacity={0.1} />
-                          </linearGradient>
-                          <linearGradient id="colorPension" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.8} />
-                            <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.1} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.3} />
-                        <XAxis
-                          dataKey="age"
-                          tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                          tickLine={false}
-                          axisLine={false}
-                          label={{ value: "Age", position: "insideBottom", offset: -2, fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                        />
-                        <YAxis
-                          tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                          tickLine={false}
-                          axisLine={false}
-                          tickFormatter={formatCurrency}
-                        />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: "hsl(var(--background))",
-                            border: "1px solid hsl(var(--border))",
-                            borderRadius: "8px",
-                            fontSize: "12px",
-                          }}
-                          formatter={(value: number) => `$${value.toLocaleString()}`}
-                          labelFormatter={(age) => `Age ${age}`}
-                        />
-                        <Legend wrapperStyle={{ fontSize: "11px", paddingTop: "8px" }} iconType="circle" />
-                        <Area type="monotone" dataKey="Portfolio" stackId="1" stroke="hsl(var(--primary))" fill="url(#colorPortfolio)" strokeWidth={2} />
-                        <Area type="monotone" dataKey="Social Security" stackId="1" stroke="#6366f1" fill="url(#colorSS)" strokeWidth={2} />
-                        <Area type="monotone" dataKey="Spouse SS" stackId="1" stroke="#10b981" fill="url(#colorSpouseSS)" strokeWidth={2} />
-                        <Area type="monotone" dataKey="Pension" stackId="1" stroke="#f59e0b" fill="url(#colorPension)" strokeWidth={2} />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
-                  <div className="mt-4 pt-4 border-t border-border flex justify-around text-center">
-                    <div>
-                      <div className="text-xl font-bold font-display text-primary" data-testid="text-target-assets">$1.2M</div>
-                      <div className="text-[10px] uppercase font-bold text-muted-foreground">Target Assets</div>
-                    </div>
-                    <div>
-                      <div className="text-xl font-bold font-display text-indigo-500" data-testid="text-retire-age">67</div>
-                      <div className="text-[10px] uppercase font-bold text-muted-foreground">Retire Age</div>
-                    </div>
-                    <div>
-                      <div className="text-xl font-bold font-display text-emerald-500" data-testid="text-monthly-income">$9k/mo</div>
-                      <div className="text-[10px] uppercase font-bold text-muted-foreground">Peak Income</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <RetirementIncomeChart />
             </div>
           </div>
         </div>
