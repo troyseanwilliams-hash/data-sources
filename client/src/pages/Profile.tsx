@@ -5,29 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { User, Calendar, DollarSign, Home, Shield, Save, Loader2, TrendingUp, PiggyBank, HelpCircle, Activity, Heart, Receipt, Landmark } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-
-const SS_FACTORS: Record<number, number> = {
-  62: 0.70,
-  63: 0.75,
-  64: 0.8067,
-  65: 0.8667,
-  66: 0.9333,
-  67: 1.0,
-  68: 1.08,
-  69: 1.16,
-  70: 1.24,
-};
-
-function getSsFactor(age: number): number {
-  if (age <= 62) return SS_FACTORS[62];
-  if (age >= 70) return SS_FACTORS[70];
-  if (SS_FACTORS[age]) return SS_FACTORS[age];
-  const lower = Math.floor(age);
-  const upper = Math.ceil(age);
-  const lowerF = SS_FACTORS[lower] ?? 1;
-  const upperF = SS_FACTORS[upper] ?? 1;
-  return lowerF + (upperF - lowerF) * (age - lower);
-}
+import { ssBenefitAtAge, fraEquivalent, ssFactorAtAge, SS_FRA } from "@/lib/socialSecurity";
 
 function SsComparison({ claimAge, amount, testIdPrefix }: { claimAge: string; amount: string; testIdPrefix: string }) {
   const ageNum = parseFloat(claimAge);
@@ -39,22 +17,21 @@ function SsComparison({ claimAge, amount, testIdPrefix }: { claimAge: string; am
       </div>
     );
   }
-  const claimFactor = getSsFactor(ageNum);
-  const fraEquivalent = amtNum / claimFactor;
+  const fraBase = fraEquivalent(amtNum, ageNum);
   const ages: { age: number; label: string; color: string }[] = [
     { age: 62, label: "Age 62 (Early)", color: "text-amber-600 dark:text-amber-400" },
-    { age: 67, label: "Age 67 (FRA)", color: "text-indigo-600 dark:text-indigo-400" },
+    { age: SS_FRA, label: `Age ${SS_FRA} (FRA)`, color: "text-indigo-600 dark:text-indigo-400" },
     { age: 70, label: "Age 70 (Max)", color: "text-emerald-600 dark:text-emerald-400" },
   ];
   return (
     <div className="rounded-lg bg-muted/40 border p-3 space-y-2" data-testid={`${testIdPrefix}`}>
       <div className="flex items-center justify-between text-[10px] font-bold uppercase text-muted-foreground">
         <span>Equivalent monthly benefit</span>
-        <span data-testid={`${testIdPrefix}-fra`}>FRA basis: ${Math.round(fraEquivalent).toLocaleString()}/mo</span>
+        <span data-testid={`${testIdPrefix}-fra`}>FRA basis: ${Math.round(fraBase).toLocaleString()}/mo</span>
       </div>
       <div className="grid grid-cols-3 gap-2">
         {ages.map(({ age, label, color }) => {
-          const monthly = Math.round(fraEquivalent * SS_FACTORS[age]);
+          const monthly = Math.round(ssBenefitAtAge(fraBase, age));
           const annual = monthly * 12;
           const isCurrent = Math.round(ageNum) === age;
           return (

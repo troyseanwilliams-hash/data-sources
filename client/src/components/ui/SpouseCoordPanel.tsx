@@ -17,6 +17,7 @@ import {
 } from "recharts";
 import { Users, ChevronDown, ChevronUp, Info, Heart, AlertTriangle, TrendingUp } from "lucide-react";
 import { useTheme } from "@/components/ThemeProvider";
+import { ssBenefitAtAge, fraEquivalent } from "@/lib/socialSecurity";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -25,18 +26,6 @@ interface SpouseCoordProps {
   portfolioValue: number;
   retirementSavings: number;
   totalAssets: number;
-}
-
-// ─── SS benefit adjustments ───────────────────────────────────────────────────
-// FRA = 67 for born 1960+; adjust ±8%/yr from FRA
-function ssBenefitAtAge(baseBenefit: number, claimAge: number, fra = 67): number {
-  const diff = claimAge - fra;
-  if (diff === 0) return baseBenefit;
-  if (diff > 0) return baseBenefit * (1 + 0.08 * Math.min(diff, 3)); // max +24% at 70
-  // Early: -5/9% per month for first 36 months, -5/12% per month beyond
-  const months = Math.abs(diff) * 12;
-  const earlyReduction = Math.min(months, 36) * (5 / 900) + Math.max(0, months - 36) * (5 / 1200);
-  return baseBenefit * (1 - earlyReduction);
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -163,10 +152,6 @@ export function SpouseCoordPanel({ intake, portfolioValue, retirementSavings, to
   const annualReturn      = Number(intake?.expectedAnnualReturn || 7) / 100;
   const monthlyExpenses   = Number(intake?.monthlyRetirementExpenses || intake?.monthlyExpenses || 4000);
 
-  // SS base benefits (at FRA)
-  const yourSSBase   = Number(intake?.socialSecurityAmount || 0);
-  const spouseSSBase = Number(intake?.spouseSocialSecurityAmount || 0);
-
   // Planned SS start ages
   const yourSSPlanned   = intake?.socialSecurityStartAge
     ? Number(intake.socialSecurityStartAge)
@@ -178,6 +163,13 @@ export function SpouseCoordPanel({ intake, portfolioValue, retirementSavings, to
         : yourSSPlanned);
 
   const FRA = 67;
+
+  // Profile stores benefit amount AT THE PLANNED CLAIM AGE.
+  // Convert back to the FRA-equivalent so all comparisons (62/67/70) are correct.
+  const yourEnteredAmt   = Number(intake?.socialSecurityAmount || 0);
+  const spouseEnteredAmt = Number(intake?.spouseSocialSecurityAmount || 0);
+  const yourSSBase   = yourEnteredAmt > 0   ? fraEquivalent(yourEnteredAmt, yourSSPlanned, FRA)     : 0;
+  const spouseSSBase = spouseEnteredAmt > 0 ? fraEquivalent(spouseEnteredAmt, spouseSSPlanned, FRA) : 0;
   const hasSpouse = spouseAge > 0 && (spouseSSBase > 0 || spouseRetireAge > 0);
 
   // ── SS claiming strategy comparison ─────────────────────────────────────
