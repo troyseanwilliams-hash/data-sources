@@ -6,6 +6,74 @@ import { useToast } from "@/hooks/use-toast";
 import { User, Calendar, DollarSign, Home, Shield, Save, Loader2, TrendingUp, PiggyBank, HelpCircle, Activity, Heart, Receipt, Landmark } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
+const SS_FACTORS: Record<number, number> = {
+  62: 0.70,
+  63: 0.75,
+  64: 0.8067,
+  65: 0.8667,
+  66: 0.9333,
+  67: 1.0,
+  68: 1.08,
+  69: 1.16,
+  70: 1.24,
+};
+
+function getSsFactor(age: number): number {
+  if (age <= 62) return SS_FACTORS[62];
+  if (age >= 70) return SS_FACTORS[70];
+  if (SS_FACTORS[age]) return SS_FACTORS[age];
+  const lower = Math.floor(age);
+  const upper = Math.ceil(age);
+  const lowerF = SS_FACTORS[lower] ?? 1;
+  const upperF = SS_FACTORS[upper] ?? 1;
+  return lowerF + (upperF - lowerF) * (age - lower);
+}
+
+function SsComparison({ claimAge, amount, testIdPrefix }: { claimAge: string; amount: string; testIdPrefix: string }) {
+  const ageNum = parseFloat(claimAge);
+  const amtNum = parseFloat(amount);
+  if (!ageNum || !amtNum || ageNum < 62 || ageNum > 70 || amtNum <= 0) {
+    return (
+      <div className="rounded-lg bg-muted/40 border border-dashed p-3 text-[11px] text-muted-foreground" data-testid={`${testIdPrefix}-empty`}>
+        Enter a claim age (62-70) and monthly benefit to see how it compares at 62, FRA (67), and 70.
+      </div>
+    );
+  }
+  const claimFactor = getSsFactor(ageNum);
+  const fraEquivalent = amtNum / claimFactor;
+  const ages: { age: number; label: string; color: string }[] = [
+    { age: 62, label: "Age 62 (Early)", color: "text-amber-600 dark:text-amber-400" },
+    { age: 67, label: "Age 67 (FRA)", color: "text-indigo-600 dark:text-indigo-400" },
+    { age: 70, label: "Age 70 (Max)", color: "text-emerald-600 dark:text-emerald-400" },
+  ];
+  return (
+    <div className="rounded-lg bg-muted/40 border p-3 space-y-2" data-testid={`${testIdPrefix}`}>
+      <div className="flex items-center justify-between text-[10px] font-bold uppercase text-muted-foreground">
+        <span>Equivalent monthly benefit</span>
+        <span data-testid={`${testIdPrefix}-fra`}>FRA basis: ${Math.round(fraEquivalent).toLocaleString()}/mo</span>
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {ages.map(({ age, label, color }) => {
+          const monthly = Math.round(fraEquivalent * SS_FACTORS[age]);
+          const annual = monthly * 12;
+          const isCurrent = Math.round(ageNum) === age;
+          return (
+            <div
+              key={age}
+              className={`rounded-md p-2 text-center ${isCurrent ? "bg-primary/10 border border-primary/30" : "bg-background/60"}`}
+              data-testid={`${testIdPrefix}-age-${age}`}
+            >
+              <div className={`text-[9px] font-bold uppercase ${color}`}>{label}</div>
+              <div className="text-sm font-bold" data-testid={`${testIdPrefix}-monthly-${age}`}>${monthly.toLocaleString()}</div>
+              <div className="text-[9px] text-muted-foreground">${annual.toLocaleString()}/yr</div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function Profile() {
   const { data: intake, isLoading } = useIntake();
   const submitMutation = useSubmitIntake();
@@ -428,6 +496,9 @@ export default function Profile() {
                   <Calendar size={18} className="text-indigo-500" />
                   Social Security Strategy
                 </CardTitle>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Enter the monthly benefit amount you'd receive at your selected claim age. We'll show how it compares to claiming at 62, Full Retirement Age (67), and 70.
+                </p>
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
@@ -455,8 +526,14 @@ export default function Profile() {
                           onChange={e => updateField('socialSecurityAmount', e.target.value)}
                           className="w-full p-2 bg-muted rounded-md border-none"
                         />
+                        <p className="text-[10px] text-muted-foreground mt-1">Amount at your selected claim age above</p>
                       </div>
                     </div>
+                    <SsComparison
+                      claimAge={formData.socialSecurityStartAge}
+                      amount={formData.socialSecurityAmount}
+                      testIdPrefix="ss-comparison-self"
+                    />
                   </div>
                   <div className="space-y-4">
                     <h4 className="text-sm font-bold border-b pb-1">Spouse</h4>
@@ -482,8 +559,14 @@ export default function Profile() {
                           onChange={e => updateField('spouseSocialSecurityAmount', e.target.value)}
                           className="w-full p-2 bg-muted rounded-md border-none"
                         />
+                        <p className="text-[10px] text-muted-foreground mt-1">Amount at your selected claim age above</p>
                       </div>
                     </div>
+                    <SsComparison
+                      claimAge={formData.spouseSocialSecurityStartAge}
+                      amount={formData.spouseSocialSecurityAmount}
+                      testIdPrefix="ss-comparison-spouse"
+                    />
                   </div>
                 </div>
               </CardContent>
