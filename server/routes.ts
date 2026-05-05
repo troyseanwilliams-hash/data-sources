@@ -52,14 +52,12 @@ export async function registerRoutes(
       const user = await authStorage.getUser(req.user.claims.sub);
       if (!user) return res.status(401).json({ message: "Unauthorized" });
 
-      const { getFeaturesForTier } = await import("./tiers");
+      const { getFeaturesForTier, getEffectiveTier } = await import("./tiers");
 
       const now = new Date();
-      const trialActive = !!(user as any).trialTier &&
-        (user as any).trialEndsAt &&
-        new Date((user as any).trialEndsAt) > now;
-
-      const effectiveTier = trialActive ? (user as any).trialTier : (user.tier ?? "free");
+      const effectiveTier = getEffectiveTier(user);
+      const baseTier = (user.tier ?? "free") as any;
+      const trialActive = effectiveTier !== baseTier;
       const features = getFeaturesForTier(effectiveTier);
 
       const trialEndsAt = (user as any).trialEndsAt ? new Date((user as any).trialEndsAt) : null;

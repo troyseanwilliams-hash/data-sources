@@ -72,6 +72,20 @@ export function getFeaturesForTier(tier: string | null | undefined): TierFeature
   return TIER_FEATURES[t] ?? TIER_FEATURES.free;
 }
 
+/**
+ * Returns the user's effective tier, accounting for an active 7-day free trial.
+ * If a trial is active and grants a higher tier than the user's base tier, the
+ * trial tier is returned. Otherwise the base tier (defaulting to "free") wins.
+ */
+export function getEffectiveTier(user: any): Tier {
+  const baseTier = (user?.tier as Tier) ?? "free";
+  const trialTier = user?.trialTier as Tier | null | undefined;
+  const trialEndsAt = user?.trialEndsAt ? new Date(user.trialEndsAt) : null;
+  const trialActive = !!trialTier && !!trialEndsAt && trialEndsAt.getTime() > Date.now();
+  if (!trialActive) return baseTier;
+  return TIER_RANK[trialTier!] > TIER_RANK[baseTier] ? trialTier! : baseTier;
+}
+
 // ─── Middleware helpers ───────────────────────────────────────────────────────
 
 /**
@@ -105,13 +119,13 @@ export function requireTier(minTier: Tier): RequestHandler {
       if (!userId) return res.status(401).json({ message: "Unauthorized" });
 
       const user = await authStorage.getUser(userId);
-      const userTier = user?.tier ?? "free";
+      const effectiveTier = getEffectiveTier(user);
 
-      if (!tierAtLeast(userTier, minTier)) {
+      if (!tierAtLeast(effectiveTier, minTier)) {
         return res.status(403).json({
           message: "Upgrade required",
           requiredTier: minTier,
-          currentTier: userTier,
+          currentTier: effectiveTier,
           upgradeUrl: "/pricing",
         });
       }
@@ -135,7 +149,7 @@ export const enforceFreePortfolioLimit: RequestHandler = async (req, res, next) 
     if (!userId) return res.status(401).json({ message: "Unauthorized" });
 
     const user = await authStorage.getUser(userId);
-    const features = getFeaturesForTier(user?.tier);
+    const features = getFeaturesForTier(getEffectiveTier(user));
 
     if (features.maxPortfolios === Infinity) return next();
 
@@ -170,7 +184,7 @@ export const enforceFreeHoldingsLimit: RequestHandler = async (req, res, next) =
     if (!userId) return res.status(401).json({ message: "Unauthorized" });
 
     const user = await authStorage.getUser(userId);
-    const features = getFeaturesForTier(user?.tier);
+    const features = getFeaturesForTier(getEffectiveTier(user));
 
     if (features.maxHoldingsPerPortfolio === Infinity) return next();
 
