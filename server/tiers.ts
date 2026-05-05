@@ -7,6 +7,7 @@
 
 import type { RequestHandler } from "express";
 import { authStorage } from "./replit_integrations/auth";
+import { pool } from "./db";
 
 // ─── Tier definitions ────────────────────────────────────────────────────────
 
@@ -73,17 +74,64 @@ export function getFeaturesForTier(tier: string | null | undefined): TierFeature
 }
 
 /**
- * Returns the user's effective tier, accounting for an active 7-day free trial.
- * If a trial is active and grants a higher tier than the user's base tier, the
- * trial tier is returned. Otherwise the base tier (defaulting to "free") wins.
+ * Returns the tier ("plus" or "pro") granted by an active Stripe subscription
+ * for the given Stripe customer ID, by joining synced Stripe data:
+ *   subscriptions → subscription_items → prices → products (tier metadata).
+ *
+ * Returns null if no active subscription exists, the schema isn't ready,
+ * or the product metadata doesn't contain a recognized tier.
  */
-export function getEffectiveTier(user: any): Tier {
+export async function getStripeTier(stripeCustomerId: string | null | undefined): Promise<Tier | null> {
+  if (!stripeCustomerId) return null;
+  try {
+    const result = await pool.query(
+      `SELECT p.metadata->>'tier' AS tier
+         FROM stripe.subscriptions s
+         JOIN stripe.subscription_items si ON si.subscription = s.id
+         JOIN stripe.prices pr ON pr.id = si.price
+         JOIN stripe.products p  ON p.id  = pr.product
+        WHERE s.customer = $1
+          AND s.status IN ('active','trialing')
+        ORDER BY CASE p.metadata->>'tier'
+                   WHEN 'pro'  THEN 0
+                   WHEN 'plus' THEN 1
+                   ELSE 2
+                 END
+        LIMIT 1`,
+      [stripeCustomerId],
+    );
+    const tier = result.rows[0]?.tier as string | undefined;
+    if (tier === "plus" || tier === "pro") return tier;
+    return null;
+  } catch {
+    // Stripe schema may not be initialized yet (cold boot, sync still running)
+    return null;
+  }
+}
+
+/**
+ * Returns the user's effective tier — the highest of:
+ *   • baseTier (manually set, e.g. admin override)
+ *   • trialTier if a 7-day trial is active
+ *   • stripeTier if an active Stripe subscription exists
+ */
+export async function getEffectiveTier(user: any): Promise<Tier> {
   const baseTier = (user?.tier as Tier) ?? "free";
   const trialTier = user?.trialTier as Tier | null | undefined;
   const trialEndsAt = user?.trialEndsAt ? new Date(user.trialEndsAt) : null;
   const trialActive = !!trialTier && !!trialEndsAt && trialEndsAt.getTime() > Date.now();
-  if (!trialActive) return baseTier;
-  return TIER_RANK[trialTier!] > TIER_RANK[baseTier] ? trialTier! : baseTier;
+  const trialEffective: Tier | null = trialActive ? trialTier! : null;
+
+  const stripeTier = await getStripeTier(user?.stripeCustomerId);
+
+  const candidates: Tier[] = [baseTier];
+  if (trialEffective) candidates.push(trialEffective);
+  if (stripeTier) candidates.push(stripeTier);
+
+  return candidates.reduce<Tier>(
+    (max, t) => (TIER_RANK[t] > TIER_RANK[max] ? t : max),
+    "free",
+  );
 }
 
 // ─── Middleware helpers ───────────────────────────────────────────────────────
@@ -119,7 +167,7 @@ export function requireTier(minTier: Tier): RequestHandler {
       if (!userId) return res.status(401).json({ message: "Unauthorized" });
 
       const user = await authStorage.getUser(userId);
-      const effectiveTier = getEffectiveTier(user);
+      const effectiveTier = await getEffectiveTier(user);
 
       if (!tierAtLeast(effectiveTier, minTier)) {
         return res.status(403).json({
@@ -149,7 +197,7 @@ export const enforceFreePortfolioLimit: RequestHandler = async (req, res, next) 
     if (!userId) return res.status(401).json({ message: "Unauthorized" });
 
     const user = await authStorage.getUser(userId);
-    const features = getFeaturesForTier(getEffectiveTier(user));
+    const features = getFeaturesForTier(await getEffectiveTier(user));
 
     if (features.maxPortfolios === Infinity) return next();
 
@@ -184,7 +232,7 @@ export const enforceFreeHoldingsLimit: RequestHandler = async (req, res, next) =
     if (!userId) return res.status(401).json({ message: "Unauthorized" });
 
     const user = await authStorage.getUser(userId);
-    const features = getFeaturesForTier(getEffectiveTier(user));
+    const features = getFeaturesForTier(await getEffectiveTier(user));
 
     if (features.maxHoldingsPerPortfolio === Infinity) return next();
 

@@ -33,17 +33,23 @@ export async function registerRoutes(
   registerChatRoutes(app);
   registerImageRoutes(app);
 
-  // ── Trial columns migration (idempotent — runs on every boot) ─────────────
+  // ── Trial + Stripe columns migration (idempotent — runs on every boot) ───
   try {
     await pool.query(`
       ALTER TABLE users
-        ADD COLUMN IF NOT EXISTS trial_tier     VARCHAR,
-        ADD COLUMN IF NOT EXISTS trial_ends_at  TIMESTAMPTZ,
-        ADD COLUMN IF NOT EXISTS trial_used     BOOLEAN DEFAULT FALSE
+        ADD COLUMN IF NOT EXISTS trial_tier             VARCHAR,
+        ADD COLUMN IF NOT EXISTS trial_ends_at          TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS trial_used             BOOLEAN DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS stripe_customer_id     VARCHAR,
+        ADD COLUMN IF NOT EXISTS stripe_subscription_id VARCHAR
     `);
   } catch (e) {
-    console.warn("[migration] trial columns:", (e as any).message);
+    console.warn("[migration] trial/stripe columns:", (e as any).message);
   }
+
+  // ── Stripe routes (checkout, billing portal, products, subscription) ─────
+  const { registerStripeRoutes } = await import("./stripeRoutes");
+  registerStripeRoutes(app);
 
   // ── T001: Tier info endpoint ─────────────────────────────────────────────
   // GET /api/user/tier — returns current user's tier + feature flags + trial info
@@ -55,12 +61,11 @@ export async function registerRoutes(
       const { getFeaturesForTier, getEffectiveTier } = await import("./tiers");
 
       const now = new Date();
-      const effectiveTier = getEffectiveTier(user);
-      const baseTier = (user.tier ?? "free") as any;
-      const trialActive = effectiveTier !== baseTier;
+      const effectiveTier = await getEffectiveTier(user);
       const features = getFeaturesForTier(effectiveTier);
 
       const trialEndsAt = (user as any).trialEndsAt ? new Date((user as any).trialEndsAt) : null;
+      const trialActive = !!(user as any).trialTier && !!trialEndsAt && trialEndsAt.getTime() > now.getTime();
       const trialDaysLeft = trialActive && trialEndsAt
         ? Math.max(0, Math.ceil((trialEndsAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)))
         : null;

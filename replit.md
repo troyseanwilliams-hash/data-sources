@@ -20,6 +20,18 @@ GlidePathway is a personal finance and retirement planning web application. It h
 - Backend: `server/tiers.ts` (tier definitions, requireTier middleware, feature flags)
 - Frontend: `client/src/hooks/use-tier.ts` (useTier hook with trial support, startTrial function), `client/src/components/ui/TierGate.tsx` (gating component with trial CTA + feature bullets), `client/src/components/ui/TrialBanner.tsx` (active/expired trial banner on Dashboard)
 - Tier endpoint: GET /api/user/tier (returns tier + baseTier + trial info + trialUsed), PATCH /api/user/tier (dev tier switch)
+- **Effective tier resolution** (`getEffectiveTier` in server/tiers.ts): max of `user.tier` (admin override), active trial tier, and active Stripe subscription tier. Stripe tier is resolved by joining `stripe.subscriptions → subscription_items → prices → products` and reading `products.metadata->>'tier'`. The function is async (callers must `await`).
+
+## Stripe (Payments)
+- **Connector**: Replit Stripe integration (`connection:conn_stripe_*`). Uses dev sandbox in development and live in deployment (REPLIT_DEPLOYMENT switch).
+- **Files**:
+  - `server/stripeClient.ts` — `getUncachableStripeClient()`, `getStripeSync()` (never cache the client; tokens rotate)
+  - `server/stripeRoutes.ts` — `/api/stripe/products`, `/api/stripe/subscription`, `/api/stripe/checkout`, `/api/stripe/portal`
+  - `server/index.ts` — webhook route `POST /api/stripe/webhook` registered with `express.raw()` BEFORE `express.json()`. `initStripe()` runs `runMigrations` (creates `stripe.*` tables), `findOrCreateManagedWebhook`, and `syncBackfill` on boot.
+  - `scripts/seed-stripe-products.ts` — idempotent seeder for Plus + Pro products with monthly + annual prices. Each product has `metadata: { tier: "plus" | "pro" }`. Run with `npx tsx scripts/seed-stripe-products.ts`.
+- **Webhook**: Managed by `stripe-replit-sync` — it auto-creates the webhook in Stripe pointing at the deployed URL and syncs every event into the `stripe.*` schema. We do NOT add custom webhook handlers.
+- **User columns** (added in routes.ts boot migration): `stripe_customer_id`, `stripe_subscription_id` on `users`.
+- **Pricing page** (`client/src/pages/Pricing.tsx`): Upgrade buttons load `/api/stripe/products` and POST `/api/stripe/checkout` with the right priceId for monthly/annual interval, then redirect to the Stripe-hosted Checkout. The dev `PATCH /api/user/tier` switcher is still available in non-production for instant tier toggles.
 
 ## Key Files
 - `shared/schema.ts` - All DB table definitions (assets, debts, subscriptions, intakeForms, portfolios, portfolioHoldings) + re-exports from models/

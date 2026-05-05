@@ -140,7 +140,10 @@ function FeatureCell({ value }: { value: boolean | string }) {
   return <span className="text-xs font-semibold text-foreground">{value}</span>;
 }
 
-function UpgradeCTA({ tierId, currentTier, label, className, trialUsed }: { tierId: string; currentTier: string; label: string; className: string; trialUsed: boolean }) {
+type StripePrice = { id: string; unitAmount: number; recurring: { interval: string } | null; metadata: any };
+type StripeProduct = { id: string; name: string; tier: string | null; prices: StripePrice[] };
+
+function UpgradeCTA({ tierId, currentTier, label, className, trialUsed, annual }: { tierId: string; currentTier: string; label: string; className: string; trialUsed: boolean; annual: boolean }) {
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
   const [trialLoading, setTrialLoading] = useState(false);
@@ -155,15 +158,33 @@ function UpgradeCTA({ tierId, currentTier, label, className, trialUsed }: { tier
     if (isCurrent || loading) return;
     setLoading(true);
     try {
-      await fetch("/api/user/tier", {
-        method: "PATCH",
+      // Free / downgrade: use direct PATCH (no payment needed)
+      if (tierId === "free" || isDowngrade) {
+        await fetch("/api/user/tier", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ tier: tierId }),
+        });
+        await queryClient.invalidateQueries({ queryKey: ["/api/user/tier"] });
+        setDone(true);
+        setTimeout(() => setDone(false), 2500);
+        return;
+      }
+
+      // Paid upgrade: send to Stripe Checkout (server resolves the price)
+      const resp = await fetch("/api/stripe/checkout", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ tier: tierId }),
+        body: JSON.stringify({ tier: tierId, interval: annual ? "year" : "month" }),
       });
-      await queryClient.invalidateQueries({ queryKey: ["/api/user/tier"] });
-      setDone(true);
-      setTimeout(() => setDone(false), 2500);
+      const data = await resp.json();
+      if (!resp.ok || !data.url) {
+        alert(data.message || "Could not start checkout.");
+        return;
+      }
+      window.location.href = data.url;
     } finally { setLoading(false); }
   };
 
@@ -334,6 +355,22 @@ export default function Pricing() {
   const TIERS = makeTiers(annual);
   const nextTier = currentTier === "free" ? TIERS[1] : currentTier === "plus" ? TIERS[2] : null;
 
+  const startStripeCheckout = async (tierId: string) => {
+    if (tierId !== "plus" && tierId !== "pro") return;
+    const resp = await fetch("/api/stripe/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ tier: tierId, interval: annual ? "year" : "month" }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.url) {
+      alert(data.message || "Could not start checkout.");
+      return;
+    }
+    window.location.href = data.url;
+  };
+
   return (
     <div className="min-h-screen bg-background">
       <header className="h-16 border-b border-border/50 bg-background/80 backdrop-blur-md flex items-center justify-between px-6 sticky top-0 z-50">
@@ -383,10 +420,7 @@ export default function Pricing() {
               </p>
             </div>
             <button
-              onClick={async () => {
-                await fetch("/api/user/tier", { method: "PATCH", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ tier: nextTier.id }) });
-                await queryClient.invalidateQueries({ queryKey: ["/api/user/tier"] });
-              }}
+              onClick={() => startStripeCheckout(nextTier.id)}
               className={`shrink-0 flex items-center gap-2 px-5 py-2 rounded-xl font-semibold text-sm transition-all hover:-translate-y-0.5 ${nextTier.buttonClass}`}
               data-testid="button-upgrade-banner"
             >
@@ -473,7 +507,7 @@ export default function Pricing() {
                     ))}
                   </ul>
                   {isAuthenticated
-                    ? <UpgradeCTA tierId={t.id} currentTier={currentTier} label={`Upgrade to ${t.name}`} className={t.buttonClass} trialUsed={trialUsed} />
+                    ? <UpgradeCTA tierId={t.id} currentTier={currentTier} label={`Upgrade to ${t.name}`} className={t.buttonClass} trialUsed={trialUsed} annual={annual} />
                     : (
                       <a href="/api/login" className="block">
                         <button className={`w-full py-3 rounded-xl font-semibold text-sm transition-all hover:-translate-y-0.5 hover:shadow-md flex items-center justify-center gap-2 ${t.buttonClass}`} data-testid={`button-login-${t.id}`}>

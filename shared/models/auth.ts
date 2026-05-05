@@ -31,6 +31,8 @@ export const users = pgTable("users", {
   trialTier: varchar("trial_tier"),
   trialEndsAt: timestamp("trial_ends_at"),
   trialUsed: boolean("trial_used").default(false),
+  stripeCustomerId: varchar("stripe_customer_id"),
+  stripeSubscriptionId: varchar("stripe_subscription_id"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
