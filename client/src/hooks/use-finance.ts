@@ -8,7 +8,6 @@ async function fetchApi<T>(path: string, options?: RequestInit): Promise<T> {
     const text = await res.text().catch(() => "");
     throw new Error(text || `HTTP error! status: ${res.status}`);
   }
-  // 204 No Content returns null
   if (res.status === 204) return null as T;
   return res.json();
 }
@@ -25,7 +24,7 @@ export function useIntake() {
 export function useSubmitIntake() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: IntakeInput) => 
+    mutationFn: (data: IntakeInput) =>
       fetchApi(api.intake.submit.path, {
         method: api.intake.submit.method,
         headers: { "Content-Type": "application/json" },
@@ -33,6 +32,8 @@ export function useSubmitIntake() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [api.intake.get.path] });
+      // Invalidate recommendations when profile changes
+      queryClient.invalidateQueries({ queryKey: ["/api/insights/recommendations"] });
     },
   });
 }
@@ -48,7 +49,7 @@ export function useAssets() {
 export function useCreateAsset() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: AssetInput) => 
+    mutationFn: (data: AssetInput) =>
       fetchApi(api.assets.create.path, {
         method: api.assets.create.method,
         headers: { "Content-Type": "application/json" },
@@ -56,6 +57,7 @@ export function useCreateAsset() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [api.assets.list.path] });
+      queryClient.invalidateQueries({ queryKey: ["/api/insights/recommendations"] });
     },
   });
 }
@@ -63,12 +65,13 @@ export function useCreateAsset() {
 export function useDeleteAsset() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => 
+    mutationFn: (id: number) =>
       fetchApi(buildUrl(api.assets.delete.path, { id }), {
         method: api.assets.delete.method,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [api.assets.list.path] });
+      queryClient.invalidateQueries({ queryKey: ["/api/insights/recommendations"] });
     },
   });
 }
@@ -84,7 +87,7 @@ export function useDebts() {
 export function useCreateDebt() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: DebtInput) => 
+    mutationFn: (data: DebtInput) =>
       fetchApi(api.debts.create.path, {
         method: api.debts.create.method,
         headers: { "Content-Type": "application/json" },
@@ -92,6 +95,7 @@ export function useCreateDebt() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [api.debts.list.path] });
+      queryClient.invalidateQueries({ queryKey: ["/api/insights/recommendations"] });
     },
   });
 }
@@ -99,12 +103,13 @@ export function useCreateDebt() {
 export function useDeleteDebt() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => 
+    mutationFn: (id: number) =>
       fetchApi(buildUrl(api.debts.delete.path, { id }), {
         method: api.debts.delete.method,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [api.debts.list.path] });
+      queryClient.invalidateQueries({ queryKey: ["/api/insights/recommendations"] });
     },
   });
 }
@@ -120,7 +125,7 @@ export function useSubscriptions() {
 export function useCreateSubscription() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: SubscriptionInput) => 
+    mutationFn: (data: SubscriptionInput) =>
       fetchApi(api.subscriptions.create.path, {
         method: api.subscriptions.create.method,
         headers: { "Content-Type": "application/json" },
@@ -135,7 +140,7 @@ export function useCreateSubscription() {
 export function useDeleteSubscription() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => 
+    mutationFn: (id: number) =>
       fetchApi(buildUrl(api.subscriptions.delete.path, { id }), {
         method: api.subscriptions.delete.method,
       }),
@@ -145,13 +150,38 @@ export function useDeleteSubscription() {
   });
 }
 
-// --- Insights ---
+// --- Insights (AI Narrative Report) ---
 export function useGenerateInsights() {
   return useMutation({
-    mutationFn: () => 
+    mutationFn: () =>
       fetchApi<{ insights: string }>(api.insights.generate.path, {
         method: api.insights.generate.method,
       }),
+  });
+}
+
+// --- Structured Recommendations (new engine) ---
+export interface StructuredRecommendation {
+  id: string;
+  priority: "critical" | "high" | "medium" | "low";
+  category: string;
+  title: string;
+  subtitle: string;
+  impact: string;
+  body: string;
+  numbers: Array<{ label: string; value: string; highlight?: boolean }>;
+  action: string;
+}
+
+export function useRecommendations() {
+  return useQuery({
+    queryKey: ["/api/insights/recommendations"],
+    queryFn: () =>
+      fetchApi<{ recommendations: StructuredRecommendation[]; generatedAt: string }>(
+        "/api/insights/recommendations"
+      ),
+    staleTime: 5 * 60 * 1000, // 5 minutes — recs recalculate from latest data
+    retry: false,
   });
 }
 
@@ -174,6 +204,7 @@ export function useCreatePortfolio() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [api.portfolios.list.path] });
+      queryClient.invalidateQueries({ queryKey: ["/api/insights/recommendations"] });
     },
   });
 }
@@ -190,6 +221,7 @@ export function useUpdatePortfolio() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [api.portfolios.list.path] });
       queryClient.invalidateQueries({ queryKey: ["/api/portfolios/all-holdings"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/insights/recommendations"] });
     },
   });
 }
@@ -206,6 +238,7 @@ export function useDeletePortfolio() {
       queryClient.invalidateQueries({ queryKey: [api.portfolios.holdings.path] });
       queryClient.invalidateQueries({ queryKey: ["/api/portfolios/all-holdings"] });
       queryClient.invalidateQueries({ queryKey: ["/api/portfolios/asset-allocation"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/insights/recommendations"] });
     },
   });
 }
@@ -231,6 +264,7 @@ export function useAddHolding() {
       queryClient.invalidateQueries({ queryKey: [api.portfolios.holdings.path] });
       queryClient.invalidateQueries({ queryKey: ["/api/portfolios/all-holdings"] });
       queryClient.invalidateQueries({ queryKey: ["/api/portfolios/asset-allocation"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/insights/recommendations"] });
     },
   });
 }
@@ -264,6 +298,7 @@ export function useDeleteHolding() {
       queryClient.invalidateQueries({ queryKey: [api.portfolios.holdings.path] });
       queryClient.invalidateQueries({ queryKey: ["/api/portfolios/all-holdings"] });
       queryClient.invalidateQueries({ queryKey: ["/api/portfolios/asset-allocation"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/insights/recommendations"] });
     },
   });
 }

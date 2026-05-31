@@ -23,12 +23,19 @@ import {
 import { TierBadge } from "@/components/ui/TierGate";
 import { useAuth } from "@/hooks/use-auth";
 import { useTheme } from "@/components/ThemeProvider";
+import { useRecommendations } from "@/hooks/use-finance";
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [moreOpen, setMoreOpen] = useState(false);
+
+  // Load recommendations to show urgent count badge
+  const { data: recsData } = useRecommendations();
+  const urgentCount = recsData?.recommendations
+    ? recsData.recommendations.filter((r: any) => r.priority === "critical" || r.priority === "high").length
+    : 0;
 
   useEffect(() => {
     setMoreOpen(false);
@@ -38,7 +45,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
     { name: "Overview", href: "/", icon: LayoutDashboard },
     { name: "Portfolio", href: "/portfolio", icon: Briefcase },
     { name: "Goals", href: "/goals", icon: Target },
-    { name: "Retirement", href: "/insights", icon: Lightbulb },
+    { name: "Retirement", href: "/insights", icon: Lightbulb, badge: urgentCount > 0 ? urgentCount : undefined },
     { name: "Assets", href: "/assets", icon: Wallet },
     { name: "Debts", href: "/debts", icon: CreditCard },
     { name: "Profile", href: "/profile", icon: UserCircle },
@@ -79,7 +86,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </button>
           <button className="hidden sm:flex p-2 text-muted-foreground hover:text-foreground transition-colors relative">
             <Bell size={20} />
-            <span className="absolute top-2 right-2 w-2 h-2 bg-primary rounded-full border-2 border-background" />
+            {urgentCount > 0 && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full border-2 border-background" />
+            )}
           </button>
           
           <div className="h-8 w-[1px] bg-border mx-2 hidden sm:block" />
@@ -87,7 +96,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           <div className="flex items-center gap-2 sm:gap-3">
             <Link href="/profile" className="hidden sm:block text-right hover:opacity-80 transition-opacity">
               <p className="text-xs font-semibold text-foreground leading-none">
-                {user?.firstName ? `${user.firstName} ${user.lastName || ''}` : 'User'}
+                {user?.firstName ? `${user.firstName} ${user.lastName || ""}` : "User"}
               </p>
               <p className="text-[10px] text-muted-foreground mt-1 leading-none">Pro Member</p>
             </Link>
@@ -123,7 +132,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
                   }`}
                 >
                   <item.icon size={18} className={isActive ? "text-primary" : "opacity-70"} />
-                  {item.name}
+                  <span className="flex-1">{item.name}</span>
+                  {"badge" in item && item.badge !== undefined && (
+                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] rounded-full bg-red-500 text-white text-[10px] font-bold px-1">
+                      {item.badge}
+                    </span>
+                  )}
                 </Link>
               );
             })}
@@ -193,8 +207,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 isActive ? "text-primary" : "text-muted-foreground"
               }`}
             >
-              <div className={`p-1.5 rounded-lg ${isActive ? "bg-primary/10" : ""}`}>
+              <div className={`p-1.5 rounded-lg relative ${isActive ? "bg-primary/10" : ""}`}>
                 <item.icon size={20} />
+                {"badge" in item && item.badge !== undefined && (
+                  <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center px-0.5">
+                    {item.badge}
+                  </span>
+                )}
               </div>
               <span className="text-[10px] font-medium mt-1">{item.name}</span>
             </Link>

@@ -23,6 +23,305 @@ const aiClient = new OpenAI({
   baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
 });
 
+// ─── Retirement Calculator Helpers ───────────────────────────────────────────
+// Mirrors the same math used in Dashboard.tsx so recommendations are
+// calibrated to the exact same projected numbers the user sees.
+
+function projectNestEgg(opts: {
+  currentSavings: number;
+  portfolioValue: number;
+  monthlyContrib: number;
+  annualReturn: number;
+  yearsToRetire: number;
+}): number {
+  const { currentSavings, portfolioValue, monthlyContrib, annualReturn, yearsToRetire } = opts;
+  let bal = portfolioValue + currentSavings;
+  for (let y = 0; y < yearsToRetire; y++) {
+    bal = bal * (1 + annualReturn) + monthlyContrib * 12;
+  }
+  return Math.max(0, bal);
+}
+
+// Social Security monthly benefit adjustment relative to FRA (age 67)
+function ssBenefitAtAge(fraMonthly: number, claimAge: number, fra = 67): number {
+  if (claimAge <= 62) return fraMonthly * 0.70;
+  if (claimAge >= 70) return fraMonthly * 1.24;
+  if (claimAge < fra) {
+    const monthsEarly = (fra - claimAge) * 12;
+    const reduction = monthsEarly <= 36 ? monthsEarly * (5 / 9) / 100 : (36 * (5 / 9) + (monthsEarly - 36) * (5 / 12)) / 100;
+    return fraMonthly * (1 - reduction);
+  }
+  const monthsLate = (claimAge - fra) * 12;
+  return fraMonthly * (1 + monthsLate * (2 / 3) / 100);
+}
+
+// IRS 401(k) limits by year
+const IRS_401K_LIMIT_2024 = 23000;
+const IRS_IRA_LIMIT_2024 = 7000;
+const IRS_CATCHUP_401K = 7500; // age 50+
+
+// ─── Structured Recommendations Engine ───────────────────────────────────────
+// Generates prioritized, dollar-quantified recommendations calibrated to the
+// same retirement calculator formulas used in Dashboard.tsx.
+
+interface StructuredRecommendation {
+  id: string;
+  priority: "critical" | "high" | "medium" | "low";
+  category: string;
+  title: string;
+  subtitle: string;
+  impact: string;
+  body: string;
+  numbers: Array<{ label: string; value: string; highlight?: boolean }>;
+  action: string;
+}
+
+async function buildStructuredRecommendations(
+  intake: any,
+  assets: any[],
+  debts: any[],
+  portfolioValue: number,
+  portfolioBreakdown: Record<string, number>
+): Promise<StructuredRecommendation[]> {
+  const recs: StructuredRecommendation[] = [];
+
+  const currentAge = Number(intake?.age || 30);
+  const targetAge = Number(intake?.targetRetirementAge || 65);
+  const yearsToRetire = Math.max(0, targetAge - currentAge);
+  const annualReturn = Number(intake?.expectedAnnualReturn || 7) / 100;
+  const monthlyContrib = Number(intake?.monthlyRetirementContribution || 0);
+  const currentSavings = Number(intake?.currentRetirementSavings || 0);
+  const monthlyExpenses = Number(intake?.monthlyExpenses || 0);
+  const monthlyRetirementExpenses = Number(intake?.monthlyRetirementExpenses || 0) || monthlyExpenses;
+  const inflationRate = Number(intake?.inflationRate || 3) / 100;
+  const withdrawalRate = Number(intake?.withdrawalRate || 4) / 100;
+  const effectiveTaxRate = Number(intake?.effectiveTaxRate || 15) / 100;
+  const ssAmount = Number(intake?.socialSecurityAmount || 0);
+  const ssStartAge = intake?.socialSecurityStartAge
+    ? Number(intake.socialSecurityStartAge)
+    : currentAge + Number(intake?.yearsUntilSocialSecurity || 10);
+  const medicareAge = Number(intake?.medicareEligibilityAge || 65);
+  const healthcareCost = Number(intake?.estimatedHealthcareCost || 0);
+  const ltcCost = Number(intake?.longTermCareCost || 0);
+  const ltcStartAge = Number(intake?.longTermCareStartAge || 80);
+  const legacyGoal = Number(intake?.legacyGoalAmount || 0);
+  const totalAssets = assets.reduce((s, a) => s + Number(a.value), 0) + Number(intake?.primaryHomeValue || 0);
+  const totalDebts = debts.reduce((s, d) => s + Number(d.amount), 0);
+
+  const projectedNestEgg = projectNestEgg({ currentSavings, portfolioValue, monthlyContrib, annualReturn, yearsToRetire });
+  const inflatedExpenses = monthlyRetirementExpenses * Math.pow(1 + inflationRate, yearsToRetire);
+  const healthcareAtRetirement = targetAge < medicareAge ? healthcareCost : 0;
+  const adjustedExpenses = inflatedExpenses + healthcareAtRetirement;
+  const ssAtRetirement = targetAge >= ssStartAge ? ssAmount : 0;
+
+  const totalWithdrawable = totalAssets + currentSavings + portfolioValue;
+  const preTaxBase = currentSavings + portfolioValue + (portfolioBreakdown["pre-tax"] || 0);
+  const preTaxFraction = totalWithdrawable > 0 ? Math.min(preTaxBase / totalWithdrawable, 1) : 1;
+  const rothFraction = totalWithdrawable > 0 ? (portfolioBreakdown["roth"] || 0) / totalWithdrawable : 0;
+  const taxableFraction = totalWithdrawable > 0 ? (portfolioBreakdown["taxable"] || 0) / totalWithdrawable : 0;
+  const monthlyGross = (projectedNestEgg * withdrawalRate) / 12;
+  const monthlyWithdrawal = monthlyGross * preTaxFraction * (1 - effectiveTaxRate)
+    + monthlyGross * taxableFraction * (1 - effectiveTaxRate * 0.5)
+    + monthlyGross * rothFraction;
+  const totalRetirementIncome = monthlyWithdrawal + ssAtRetirement;
+
+  // ── REC 1: Healthcare Gap ────────────────────────────────────────────────
+  const healthcareGapYears = Math.max(0, medicareAge - targetAge);
+  if (healthcareGapYears > 0 && healthcareCost < 800) {
+    const avgPremium = 1500;
+    const gapExposure = avgPremium * 12 * healthcareGapYears;
+    const currentGapTotal = healthcareCost * 12 * healthcareGapYears;
+    const unplannedExposure = gapExposure - currentGapTotal;
+    recs.push({
+      id: "healthcare-gap",
+      priority: "critical",
+      category: "Healthcare · Gap risk",
+      title: `Healthcare coverage gap — ${healthcareGapYears} year${healthcareGapYears > 1 ? "s" : ""} before Medicare`,
+      subtitle: `Retiring at ${targetAge} with Medicare at ${medicareAge} — ${healthcareGapYears} years of individual coverage unplanned`,
+      impact: `~$${Math.round(unplannedExposure).toLocaleString()} exposure`,
+      body: `Your profile shows $${healthcareCost.toLocaleString()}/month budgeted for pre-Medicare healthcare, but individual marketplace coverage in this age bracket typically runs $1,200–$1,800/month. The ${healthcareGapYears}-year gap between your retirement age (${targetAge}) and Medicare eligibility (${medicareAge}) creates an estimated unplanned exposure of $${Math.round(unplannedExposure).toLocaleString()}.\n\nOne approach: budget $${avgPremium.toLocaleString()}/month for healthcare in retirement expenses until Medicare, then explore ACA marketplace subsidies — your retirement withdrawal income may qualify for premium tax credits if kept below 400% of the federal poverty level.`,
+      numbers: [
+        { label: "Current budget", value: `$${healthcareCost.toLocaleString()}/mo` },
+        { label: "Suggested budget", value: `$${avgPremium.toLocaleString()}/mo`, highlight: true },
+        { label: "Total gap exposure", value: `~$${Math.round(unplannedExposure).toLocaleString()}`, highlight: true },
+      ],
+      action: "Update healthcare budget in your retirement profile to recalibrate all projections.",
+    });
+  }
+
+  // ── REC 2: 401(k) Max Contribution Gap ──────────────────────────────────
+  const irsLimit = currentAge >= 50 ? IRS_401K_LIMIT_2024 + IRS_CATCHUP_401K : IRS_401K_LIMIT_2024;
+  const irsMonthly = irsLimit / 12;
+  const contribGap = irsMonthly - monthlyContrib;
+  if (contribGap > 50 && yearsToRetire > 2) {
+    const nestEggWithMax = projectNestEgg({ currentSavings, portfolioValue, monthlyContrib: irsMonthly, annualReturn, yearsToRetire });
+    const nestEggDiff = nestEggWithMax - projectedNestEgg;
+    const annualTaxSavings = contribGap * 12 * effectiveTaxRate;
+    recs.push({
+      id: "max-401k",
+      priority: "high",
+      category: "Tax savings · Contributions",
+      title: `Increase 401(k) to IRS maximum — $${Math.round(contribGap).toLocaleString()}/mo gap`,
+      subtitle: `Current: $${monthlyContrib.toLocaleString()}/mo · IRS limit: $${Math.round(irsMonthly).toLocaleString()}/mo (${currentAge >= 50 ? "includes catch-up" : "2024 limit"})`,
+      impact: `+$${Math.round(nestEggDiff).toLocaleString()} projected at retirement`,
+      body: `Your monthly retirement contribution of $${monthlyContrib.toLocaleString()} falls $${Math.round(contribGap).toLocaleString()}/month short of the ${currentAge >= 50 ? "catch-up-eligible " : ""}IRS 401(k) limit. Based on your ${yearsToRetire}-year runway and ${(annualReturn * 100).toFixed(1)}% expected return, closing this gap adds approximately $${Math.round(nestEggDiff).toLocaleString()} to your projected nest egg at retirement.\n\nAt your ${(effectiveTaxRate * 100).toFixed(0)}% effective tax rate, maxing the 401(k) also reduces your annual tax bill by roughly $${Math.round(annualTaxSavings).toLocaleString()}/year — making this one of the highest-leverage changes available during the accumulation phase.`,
+      numbers: [
+        { label: "Monthly gap", value: `$${Math.round(contribGap).toLocaleString()}/mo`, highlight: true },
+        { label: "Nest egg gain", value: `+$${Math.round(nestEggDiff).toLocaleString()}`, highlight: true },
+        { label: "Annual tax savings", value: `~$${Math.round(annualTaxSavings).toLocaleString()}/yr` },
+      ],
+      action: "Increase monthly 401(k) contribution to close the IRS maximum gap.",
+    });
+  }
+
+  // ── REC 3: Social Security Timing ───────────────────────────────────────
+  if (ssAmount > 0 && ssStartAge < 70) {
+    const fraMonthly = ssAmount;
+    const atAge70 = ssBenefitAtAge(fraMonthly, 70);
+    const monthlDiff = atAge70 - ssAmount;
+    const breakeven = ssStartAge + Math.round((ssAmount * (70 - ssStartAge) * 12) / (monthlDiff * 12));
+    recs.push({
+      id: "ss-delay",
+      priority: "high",
+      category: "Social Security · Income floor",
+      title: `Delay Social Security to 70 — +$${Math.round(monthlDiff).toLocaleString()}/month`,
+      subtitle: `Current plan: start at ${ssStartAge} ($${ssAmount.toLocaleString()}/mo) · At 70: $${Math.round(atAge70).toLocaleString()}/mo`,
+      impact: `+$${Math.round(monthlDiff).toLocaleString()}/mo lifetime benefit`,
+      body: `Your profile shows Social Security beginning at age ${ssStartAge} with $${ssAmount.toLocaleString()}/month. Each year of delay past FRA adds approximately 8% to your benefit. Delaying to age 70 increases this to $${Math.round(atAge70).toLocaleString()}/month — a ${Math.round(((atAge70 / ssAmount) - 1) * 100)}% increase.\n\nBreak-even vs. current plan: approximately age ${breakeven}. With average life expectancy for your cohort in the mid-80s, delaying is often favorable — especially as a longevity hedge and inflation-protected income floor. This profile suggests bridging the gap with portfolio withdrawals from ${ssStartAge}–70 may increase lifetime income.`,
+      numbers: [
+        { label: `At ${ssStartAge} (current plan)`, value: `$${ssAmount.toLocaleString()}/mo` },
+        { label: "At FRA (67)", value: `$${Math.round(ssBenefitAtAge(fraMonthly, 67)).toLocaleString()}/mo` },
+        { label: "At 70 ✓", value: `$${Math.round(atAge70).toLocaleString()}/mo`, highlight: true },
+      ],
+      action: "Update Social Security start age to model the impact on your glidepath.",
+    });
+  }
+
+  // ── REC 4: Roth Conversion Window ───────────────────────────────────────
+  const preTaxTotal = currentSavings + (portfolioBreakdown["pre-tax"] || 0);
+  const rothTotal = portfolioBreakdown["roth"] || 0;
+  const preTaxPct = (preTaxTotal + rothTotal) > 0 ? preTaxTotal / (preTaxTotal + rothTotal) : 0;
+  if (preTaxPct > 0.6 && yearsToRetire <= 25 && yearsToRetire > 0) {
+    const rmdAge = 73;
+    const rmdEstimate = (preTaxTotal * Math.pow(1 + annualReturn, yearsToRetire)) / 26.5;
+    const conversionWindow = Math.max(0, rmdAge - targetAge);
+    recs.push({
+      id: "roth-conversion",
+      priority: conversionWindow <= 5 ? "high" : "medium",
+      category: "Roth · Tax optimization · RMD planning",
+      title: `Roth conversion window — ${Math.round(preTaxPct * 100)}% of savings in pre-tax accounts`,
+      subtitle: `Ages ${targetAge}–${Math.min(rmdAge, targetAge + conversionWindow)} offer tax-efficient conversion before RMDs begin at ${rmdAge}`,
+      impact: "Tax bracket optimization before RMDs",
+      body: `Your portfolio is ${Math.round(preTaxPct * 100)}% pre-tax (traditional 401k/IRA). At age ${rmdAge}, Required Minimum Distributions will force taxable withdrawals of approximately $${Math.round(rmdEstimate).toLocaleString()}/year — potentially pushing you into a higher bracket.\n\nThe window between your retirement (${targetAge}) and RMD start (${rmdAge}) offers ${conversionWindow} years to convert pre-tax dollars to Roth at potentially lower rates. One approach: convert up to the top of your current bracket annually. This reduces future RMDs, provides tax-free income in later years, and is especially valuable as a legacy planning tool${legacyGoal > 0 ? ` given your $${legacyGoal.toLocaleString()} legacy goal` : ""}.`,
+      numbers: [
+        { label: "Pre-tax balance", value: `$${Math.round(preTaxTotal).toLocaleString()}` },
+        { label: "Est. RMD at 73", value: `~$${Math.round(rmdEstimate).toLocaleString()}/yr`, highlight: true },
+        { label: "Conversion window", value: `${conversionWindow} years` },
+      ],
+      action: "Model Roth conversion scenarios in the What-If panel.",
+    });
+  }
+
+  // ── REC 5: Long-Term Care Gap ────────────────────────────────────────────
+  if (ltcCost < 3000 && currentAge >= 45) {
+    const avgLtcMonthly = 5000;
+    const exposure = (avgLtcMonthly - ltcCost) * 12 * 3;
+    recs.push({
+      id: "ltc-gap",
+      priority: "medium",
+      category: "Long-term care · Risk management",
+      title: "Long-term care cost may be underestimated",
+      subtitle: `Current estimate: $${ltcCost.toLocaleString()}/mo · National median facility cost: ~$5,000/mo`,
+      impact: `~$${Math.round(exposure).toLocaleString()} potential gap`,
+      body: `Your profile currently budgets $${ltcCost.toLocaleString()}/month for long-term care starting at age ${ltcStartAge}. The national median cost for assisted living runs $4,500–$6,000/month; memory care and skilled nursing are higher. A 3-year LTC need at current median rates could require $${Math.round(avgLtcMonthly * 12 * 3).toLocaleString()} — a gap of ~$${Math.round(exposure).toLocaleString()} vs. your current plan.\n\nOne approach: increase the LTC budget in your profile to $${avgLtcMonthly.toLocaleString()}/month to stress-test your glidepath, or explore LTC insurance options that are typically most cost-effective when purchased between ages 55–65.`,
+      numbers: [
+        { label: "Your LTC estimate", value: `$${ltcCost.toLocaleString()}/mo` },
+        { label: "National median", value: `~$5,000/mo`, highlight: true },
+        { label: "3-yr exposure gap", value: `~$${Math.round(exposure).toLocaleString()}` },
+      ],
+      action: "Update long-term care estimate in your profile to stress-test your plan.",
+    });
+  }
+
+  // ── REC 6: Debt Interest Rate Alert ─────────────────────────────────────
+  const highRateDebts = debts.filter(d => Number(d.interestRate) > 7);
+  if (highRateDebts.length > 0) {
+    const totalHighRateDebt = highRateDebts.reduce((s, d) => s + Number(d.amount), 0);
+    const annualInterest = highRateDebts.reduce((s, d) => s + Number(d.amount) * (Number(d.interestRate) / 100), 0);
+    const opportunityCost = projectNestEgg({ currentSavings: totalHighRateDebt, portfolioValue: 0, monthlyContrib: 0, annualReturn, yearsToRetire }) - totalHighRateDebt;
+    recs.push({
+      id: "high-rate-debt",
+      priority: "high",
+      category: "Debt · Cash flow optimization",
+      title: `${highRateDebts.length} high-interest debt${highRateDebts.length > 1 ? "s" : ""} above 7% — pay before investing`,
+      subtitle: `${highRateDebts.map(d => d.name).join(", ")} · $${Math.round(totalHighRateDebt).toLocaleString()} total`,
+      impact: `$${Math.round(annualInterest).toLocaleString()}/yr in guaranteed interest cost`,
+      body: `${highRateDebts.map(d => `${d.name} at ${d.interestRate}%`).join(" and ")} ${highRateDebts.length > 1 ? "carry" : "carries"} interest rates above 7% — higher than your assumed ${(annualReturn * 100).toFixed(1)}% investment return. Paying these off first is mathematically equivalent to a guaranteed ${highRateDebts[0].interestRate}%+ return on that capital.\n\nYour $${Math.round(totalHighRateDebt).toLocaleString()} in high-rate debt generates ~$${Math.round(annualInterest).toLocaleString()}/year in interest charges. Once eliminated, redirecting those minimum payments to retirement contributions over ${yearsToRetire} years at ${(annualReturn * 100).toFixed(1)}% could add ~$${Math.round(opportunityCost / 5).toLocaleString()} to your nest egg.`,
+      numbers: [
+        { label: "High-rate debt total", value: `$${Math.round(totalHighRateDebt).toLocaleString()}` },
+        { label: "Annual interest cost", value: `$${Math.round(annualInterest).toLocaleString()}/yr`, highlight: true },
+        { label: "Investment return", value: `${(annualReturn * 100).toFixed(1)}% assumed` },
+      ],
+      action: "Apply avalanche method — pay highest-rate debts first, then redirect to retirement.",
+    });
+  }
+
+  // ── REC 7: Income Coverage Check ────────────────────────────────────────
+  const coverageRatio = adjustedExpenses > 0 ? totalRetirementIncome / adjustedExpenses : 1;
+  if (coverageRatio < 0.85) {
+    const shortfall = adjustedExpenses - totalRetirementIncome;
+    const additionalNestEggNeeded = (shortfall / withdrawalRate) * 12;
+    const additionalMonthlyNeeded = additionalNestEggNeeded > 0
+      ? additionalNestEggNeeded / (((Math.pow(1 + annualReturn, yearsToRetire) - 1) / annualReturn) * 12)
+      : 0;
+    recs.push({
+      id: "income-shortfall",
+      priority: coverageRatio < 0.7 ? "critical" : "high",
+      category: "Retirement income · Coverage gap",
+      title: `Projected retirement income covers only ${Math.round(coverageRatio * 100)}% of expenses`,
+      subtitle: `$${Math.round(totalRetirementIncome).toLocaleString()}/mo income vs. $${Math.round(adjustedExpenses).toLocaleString()}/mo inflation-adjusted expenses`,
+      impact: `$${Math.round(shortfall).toLocaleString()}/mo shortfall at retirement`,
+      body: `Based on your ${(withdrawalRate * 100).toFixed(1)}% withdrawal rate and Social Security, your projected retirement income of $${Math.round(totalRetirementIncome).toLocaleString()}/month covers only ${Math.round(coverageRatio * 100)}% of your inflation-adjusted retirement expenses of $${Math.round(adjustedExpenses).toLocaleString()}/month.\n\nTo close this $${Math.round(shortfall).toLocaleString()}/month gap, this profile suggests approximately $${Math.round(additionalNestEggNeeded).toLocaleString()} in additional nest egg is needed, which requires roughly $${Math.round(additionalMonthlyNeeded).toLocaleString()}/month in additional contributions over your ${yearsToRetire}-year runway at ${(annualReturn * 100).toFixed(1)}% return.`,
+      numbers: [
+        { label: "Income coverage", value: `${Math.round(coverageRatio * 100)}%`, highlight: true },
+        { label: "Monthly shortfall", value: `$${Math.round(shortfall).toLocaleString()}/mo`, highlight: true },
+        { label: "Additional nest egg", value: `$${Math.round(additionalNestEggNeeded).toLocaleString()}` },
+      ],
+      action: "Use What-If modeling to find the contribution increase or retirement age that closes this gap.",
+    });
+  }
+
+  // ── REC 8: Legacy Goal Funding ───────────────────────────────────────────
+  if (legacyGoal > 0) {
+    const projectedEstateSurplus = projectedNestEgg - (adjustedExpenses * 12 * 25);
+    const legacyFunded = projectedEstateSurplus >= legacyGoal;
+    if (!legacyFunded) {
+      const legacyShortfall = legacyGoal - Math.max(0, projectedEstateSurplus);
+      recs.push({
+        id: "legacy-goal",
+        priority: "low",
+        category: "Legacy · Estate planning",
+        title: `Legacy goal of $${legacyGoal.toLocaleString()} may not be fully funded`,
+        subtitle: `Projected surplus after income needs: $${Math.round(Math.max(0, projectedEstateSurplus)).toLocaleString()} vs. $${legacyGoal.toLocaleString()} goal`,
+        impact: `~$${Math.round(legacyShortfall).toLocaleString()} funding gap`,
+        body: `Your $${legacyGoal.toLocaleString()} legacy goal requires nest egg assets beyond your income needs. Based on current projections, your estimated surplus after funding a 25-year retirement income need is $${Math.round(Math.max(0, projectedEstateSurplus)).toLocaleString()} — leaving a gap of ~$${Math.round(legacyShortfall).toLocaleString()}.\n\nOne approach: Roth conversion strategies reduce future estate tax exposure and maximize after-tax inheritance. Life insurance products can also provide a tax-efficient legacy transfer separate from retirement assets.`,
+        numbers: [
+          { label: "Legacy goal", value: `$${legacyGoal.toLocaleString()}` },
+          { label: "Projected surplus", value: `$${Math.round(Math.max(0, projectedEstateSurplus)).toLocaleString()}` },
+          { label: "Funding gap", value: `~$${Math.round(legacyShortfall).toLocaleString()}`, highlight: true },
+        ],
+        action: "Review estate planning strategies and Roth conversion options to fund legacy goal.",
+      });
+    }
+  }
+
+  // Sort: critical first, then high, medium, low
+  const order = { critical: 0, high: 1, medium: 2, low: 3 };
+  recs.sort((a, b) => order[a.priority] - order[b.priority]);
+
+  return recs;
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
@@ -33,7 +332,7 @@ export async function registerRoutes(
   registerChatRoutes(app);
   registerImageRoutes(app);
 
-  // ── Trial + Stripe columns migration (idempotent — runs on every boot) ───
+  // ── Trial + Stripe columns migration (idempotent) ───────────────────────
   try {
     await pool.query(`
       ALTER TABLE users
@@ -47,43 +346,30 @@ export async function registerRoutes(
     console.warn("[migration] trial/stripe columns:", (e as any).message);
   }
 
-  // ── Stripe routes (checkout, billing portal, products, subscription) ─────
+  // ── Stripe routes ────────────────────────────────────────────────────────
   const { registerStripeRoutes } = await import("./stripeRoutes");
   registerStripeRoutes(app);
 
   // ── T001: Tier info endpoint ─────────────────────────────────────────────
-  // GET /api/user/tier — returns current user's tier + feature flags + trial info
   app.get("/api/user/tier", isAuthenticated, async (req: any, res) => {
     try {
       const user = await authStorage.getUser(req.user.claims.sub);
       if (!user) return res.status(401).json({ message: "Unauthorized" });
-
       const { getFeaturesForTier, getEffectiveTier } = await import("./tiers");
-
       const now = new Date();
       const effectiveTier = await getEffectiveTier(user);
       const features = getFeaturesForTier(effectiveTier);
-
       const trialEndsAt = (user as any).trialEndsAt ? new Date((user as any).trialEndsAt) : null;
       const trialActive = !!(user as any).trialTier && !!trialEndsAt && trialEndsAt.getTime() > now.getTime();
       const trialDaysLeft = trialActive && trialEndsAt
         ? Math.max(0, Math.ceil((trialEndsAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)))
         : null;
-
       res.json({
         tier: effectiveTier,
         baseTier: user.tier ?? "free",
         features,
-        trial: trialActive ? {
-          active: true,
-          tier: (user as any).trialTier,
-          endsAt: trialEndsAt,
-          daysLeft: trialDaysLeft,
-        } : {
-          active: false,
-          tier: (user as any).trialTier ?? undefined,
-          endsAt: trialEndsAt ?? undefined,
-        },
+        trial: trialActive ? { active: true, tier: (user as any).trialTier, endsAt: trialEndsAt, daysLeft: trialDaysLeft }
+          : { active: false, tier: (user as any).trialTier ?? undefined, endsAt: trialEndsAt ?? undefined },
         trialUsed: !!(user as any).trialUsed,
       });
     } catch (e: any) {
@@ -91,198 +377,57 @@ export async function registerRoutes(
     }
   });
 
-  // ── Trial: Start 7-day free trial ────────────────────────────────────────
-  // POST /api/trial/start — body: { tier: "plus" | "pro" }
+  // ── Trial start ──────────────────────────────────────────────────────────
   app.post("/api/trial/start", isAuthenticated, async (req: any, res) => {
     try {
       const { tier } = req.body as { tier: string };
-      if (!["plus", "pro"].includes(tier)) {
-        return res.status(400).json({ message: "Trial tier must be 'plus' or 'pro'." });
-      }
-
+      if (!["plus", "pro"].includes(tier)) return res.status(400).json({ message: "Trial tier must be 'plus' or 'pro'." });
       const user = await authStorage.getUser(req.user.claims.sub);
       if (!user) return res.status(401).json({ message: "Unauthorized" });
-
-      if (user.tier === "plus" || user.tier === "pro") {
-        return res.status(409).json({ message: "You already have an active paid plan." });
-      }
-
-      if ((user as any).trialUsed) {
-        return res.status(409).json({ message: "Free trial has already been used on this account." });
-      }
-
+      if (user.tier === "plus" || user.tier === "pro") return res.status(409).json({ message: "You already have an active paid plan." });
+      if ((user as any).trialUsed) return res.status(409).json({ message: "Free trial has already been used on this account." });
       const now = new Date();
-      if ((user as any).trialTier && (user as any).trialEndsAt && new Date((user as any).trialEndsAt) > now) {
+      if ((user as any).trialTier && (user as any).trialEndsAt && new Date((user as any).trialEndsAt) > now)
         return res.status(409).json({ message: "A free trial is already active on this account." });
-      }
-
       const trialEndsAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-
-      await pool.query(
-        `UPDATE users SET trial_tier = $1, trial_ends_at = $2, trial_used = TRUE, updated_at = NOW() WHERE id = $3`,
-        [tier, trialEndsAt, req.user.claims.sub]
-      );
-
-      res.json({
-        message: "Trial started",
-        trial: { tier, endsAt: trialEndsAt, daysLeft: 7 },
-      });
+      await pool.query(`UPDATE users SET trial_tier = $1, trial_ends_at = $2, trial_used = TRUE, updated_at = NOW() WHERE id = $3`, [tier, trialEndsAt, req.user.claims.sub]);
+      res.json({ message: "Trial started", trial: { tier, endsAt: trialEndsAt, daysLeft: 7 } });
     } catch (e: any) {
       console.error("[trial/start]", e);
       res.status(500).json({ message: e.message });
     }
   });
 
-  // ── T001: Admin endpoint to manually set a user's tier (dev/admin use) ──
-  // PATCH /api/user/tier — body: { tier: "free" | "plus" | "pro" }
   if (process.env.NODE_ENV !== "production") {
     app.patch("/api/user/tier", isAuthenticated, async (req: any, res) => {
       try {
         const { tier } = req.body;
-        if (!["free", "plus", "pro"].includes(tier)) {
-          return res.status(400).json({ message: "Invalid tier. Must be free, plus, or pro." });
-        }
-        const updated = await authStorage.upsertUser({
-          id: req.user.claims.sub,
-          tier,
-        });
+        if (!["free", "plus", "pro"].includes(tier)) return res.status(400).json({ message: "Invalid tier." });
+        const updated = await authStorage.upsertUser({ id: req.user.claims.sub, tier });
         const { password: _, ...safeUser } = updated;
         res.json(safeUser);
       } catch (e: any) {
-        res.status(400).json({ message: e.message });
+        res.status(500).json({ message: e.message });
       }
     });
   }
 
-  const MARKET_INDEXES = [
-    { symbol: "SPY", name: "S&P 500" },
-    { symbol: "DIA", name: "Dow Jones" },
-    { symbol: "QQQ", name: "Nasdaq" },
-    { symbol: "IWM", name: "Russell 2000" },
-    { symbol: "VT", name: "Global Markets" },
-    { symbol: "TLT", name: "20+ Yr Treasury" },
-  ];
-
-  let indexCache: { data: any[]; ts: number } = { data: [], ts: 0 };
-
-  app.get("/api/market-indexes", async (_req, res) => {
-    try {
-      if (Date.now() - indexCache.ts < 5 * 60 * 1000 && indexCache.data.length > 0) {
-        return res.json(indexCache.data);
-      }
-      const results: any[] = [];
-      for (const idx of MARKET_INDEXES) {
-        const quote = await getStockQuote(idx.symbol);
-        if (quote) {
-          results.push({
-            symbol: idx.symbol,
-            name: idx.name,
-            price: quote.price,
-            change: quote.change,
-            changePercent: quote.changePercent,
-          });
-        }
-        await new Promise((r) => setTimeout(r, 250));
-      }
-      indexCache = { data: results, ts: Date.now() };
-      res.json(results);
-    } catch (e) {
-      console.error("[market-indexes] Error:", e);
-      res.status(500).json({ message: "Failed to fetch market indexes" });
-    }
-  });
-
-  app.get(api.assets.list.path, isAuthenticated, async (req: any, res) => {
-    const assets = await storage.getAssets(req.user.claims.sub);
-    res.json(assets);
-  });
-
-  app.post(api.assets.create.path, isAuthenticated, async (req: any, res) => {
-    try {
-      const inputSchema = api.assets.create.input.extend({
-        value: z.coerce.string() // numeric fields from db
-      });
-      const input = inputSchema.parse(req.body);
-      const asset = await storage.createAsset(req.user.claims.sub, input);
-      res.status(201).json(asset);
-    } catch (e: any) {
-      res.status(400).json({ message: e.message });
-    }
-  });
-
-  app.delete(api.assets.delete.path, isAuthenticated, async (req: any, res) => {
-    await storage.deleteAsset(Number(req.params.id));
-    res.status(204).send();
-  });
-
-  app.get(api.debts.list.path, isAuthenticated, async (req: any, res) => {
-    const debts = await storage.getDebts(req.user.claims.sub);
-    res.json(debts);
-  });
-
-  app.post(api.debts.create.path, isAuthenticated, async (req: any, res) => {
-    try {
-      const inputSchema = api.debts.create.input.extend({
-        amount: z.coerce.string(),
-        interestRate: z.coerce.string(),
-        minimumPayment: z.coerce.string()
-      });
-      const input = inputSchema.parse(req.body);
-      const debt = await storage.createDebt(req.user.claims.sub, input);
-      res.status(201).json(debt);
-    } catch (e: any) {
-      res.status(400).json({ message: e.message });
-    }
-  });
-
-  app.delete(api.debts.delete.path, isAuthenticated, async (req: any, res) => {
-    await storage.deleteDebt(Number(req.params.id));
-    res.status(204).send();
-  });
-
-  app.get(api.subscriptions.list.path, isAuthenticated, async (req: any, res) => {
-    const subs = await storage.getSubscriptions(req.user.claims.sub);
-    res.json(subs);
-  });
-
-  app.post(api.subscriptions.create.path, isAuthenticated, async (req: any, res) => {
-    try {
-      const inputSchema = api.subscriptions.create.input.extend({
-        amount: z.coerce.string()
-      });
-      const input = inputSchema.parse(req.body);
-      const sub = await storage.createSubscription(req.user.claims.sub, input);
-      res.status(201).json(sub);
-    } catch (e: any) {
-      res.status(400).json({ message: e.message });
-    }
-  });
-
-  app.delete(api.subscriptions.delete.path, isAuthenticated, async (req: any, res) => {
-    await storage.deleteSubscription(Number(req.params.id));
-    res.status(204).send();
-  });
-
+  // ── Intake Routes ────────────────────────────────────────────────────────
   app.get(api.intake.get.path, isAuthenticated, async (req: any, res) => {
     const form = await storage.getIntakeForm(req.user.claims.sub);
-    res.json(form || null);
+    res.json(form);
   });
 
   app.post(api.intake.submit.path, isAuthenticated, async (req: any, res) => {
     try {
       const optionalIntOrNull = z.preprocess(
-        (val) => {
-          if (val === "" || val === null || val === undefined) return null;
-          const n = Number(val);
-          return isNaN(n) ? val : Math.round(n);
-        },
-        z.coerce.number().int().nullable().optional()
+        (val) => (val === "" || val === null || val === undefined ? null : Number(val)),
+        z.number().int().nullable().optional()
       );
       const optionalNumericOrNull = z.preprocess(
         (val) => (val === "" || val === null || val === undefined ? null : String(val)),
         z.string().nullable().optional()
       );
-
       const inputSchema = api.intake.submit.input.extend({
         age: z.preprocess((v) => { const n = Number(v); return isNaN(n) ? v : Math.round(n); }, z.coerce.number().int()),
         monthlyIncome: z.coerce.string().optional().default("0"),
@@ -326,68 +471,159 @@ export async function registerRoutes(
     }
   });
 
+  // ── ENHANCED Insights: Structured Recommendations ──────────────────────
+  app.get("/api/insights/recommendations", isAuthenticated, requireTier("plus"), async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const [assets, debts, intake, portfolios] = await Promise.all([
+        storage.getAssets(userId),
+        storage.getDebts(userId),
+        storage.getIntakeForm(userId),
+        storage.getPortfolios(userId),
+      ]);
+
+      let portfolioValue = 0;
+      const portfolioBreakdown: Record<string, number> = { "pre-tax": 0, "roth": 0, "taxable": 0 };
+      const nwPortfolios = portfolios.filter((p) => p.includeInNetWorth);
+      for (const p of nwPortfolios) {
+        const holdings = await storage.getHoldings(p.id);
+        const pVal = holdings.reduce((sum, h) => sum + Number(h.shares) * Number(h.currentPrice), 0);
+        portfolioValue += pVal;
+        portfolioBreakdown[p.taxType || "pre-tax"] = (portfolioBreakdown[p.taxType || "pre-tax"] || 0) + pVal;
+      }
+
+      const recs = await buildStructuredRecommendations(intake, assets, debts, portfolioValue, portfolioBreakdown);
+      res.json({ recommendations: recs, generatedAt: new Date().toISOString() });
+    } catch (error) {
+      console.error("[insights/recommendations]", error);
+      res.status(500).json({ message: "Failed to generate recommendations" });
+    }
+  });
+
+  // POST /api/insights/generate — full AI narrative report
   app.post(api.insights.generate.path, isAuthenticated, requireTier("plus"), async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
-      const [assets, debts, subs, intake] = await Promise.all([
+      const [assets, debts, subs, intake, portfolios] = await Promise.all([
         storage.getAssets(userId),
         storage.getDebts(userId),
         storage.getSubscriptions(userId),
-        storage.getIntakeForm(userId)
+        storage.getIntakeForm(userId),
+        storage.getPortfolios(userId),
       ]);
 
-      const prompt = `
-        Analyze this user's retirement profile and provide a detailed "Retirement Glidepath" overview.
-        Focus on the transition to retirement at age ${intake?.targetRetirementAge || 65}.
-        
-        IMPORTANT: Frame all output as educational observations, NOT financial advice. Use phrases like "based on these numbers, one approach could be..." or "this profile suggests..." rather than "you should" or "I recommend". This is for informational and educational purposes only.
-        
-        Profile:
-        - Current Age: ${intake?.age} (Spouse: ${intake?.spouseAge || 'N/A'})
-        - Target Retirement Age: ${intake?.targetRetirementAge}
-        - Lifestyle: ${intake?.retirementLifestyle}
-        - Current Income: $${intake?.currentIncome || 0} (${intake?.currentIncomeFrequency || 'monthly'})${intake?.spouseCurrentIncome ? `, Spouse: $${intake.spouseCurrentIncome} (${intake.spouseCurrentIncomeFrequency || 'monthly'})` : ''}
-        - Post-Retirement Monthly Income: $${intake?.monthlyIncome}
-        - Spouse Monthly Income: $${intake?.spouseMonthlyIncome || '0'}
-        - Monthly Expenses: $${intake?.monthlyExpenses || '0'}
-        - Retirement Cash Buffer (total lump sum, NOT monthly): $${intake?.monthlySavingsRate || '0'} — this is a one-time liquidity reserve to bridge early retirement before Social Security starts, drawn down monthly
-        - Monthly 401k/Retirement Contribution: $${intake?.monthlyRetirementContribution || '0'}/mo
-        - Current Retirement Savings: $${intake?.currentRetirementSavings || '0'}
-        - Expected Annual Return: ${intake?.expectedAnnualReturn || '7'}%
-        - Annual Withdrawal Rate: ${intake?.withdrawalRate || '4'}% (this is the client's chosen withdrawal rate for retirement income planning — use this rate, NOT the default 4% rule)
-        - Social Security: Starts at age ${intake?.socialSecurityStartAge || (intake?.age ? intake.age + (intake?.yearsUntilSocialSecurity || 10) : 'N/A')} (Amount: $${intake?.socialSecurityAmount}/mo)
-        - Spouse Social Security: Starts at age ${intake?.spouseSocialSecurityStartAge || (intake?.spouseAge && intake?.spouseYearsUntilSocialSecurity != null ? intake.spouseAge + intake.spouseYearsUntilSocialSecurity : 'N/A')} (Amount: $${intake?.spouseSocialSecurityAmount || 'N/A'}/mo)
-        - Home Value: $${intake?.primaryHomeValue}
-        - Primary Goal: ${intake?.primaryGoal}
-        - Risk Tolerance: ${intake?.riskTolerance}
-        - Inflation Assumption: ${intake?.inflationRate || 3}%
-        - Effective Tax Rate: ${intake?.effectiveTaxRate || 15}%${intake?.hasRothAccounts ? ' (has Roth accounts)' : ''}
-        - Healthcare Cost (pre-Medicare): $${intake?.estimatedHealthcareCost || 0}/mo, Medicare at age ${intake?.medicareEligibilityAge || 65}
-        - Long-Term Care: $${intake?.longTermCareCost || 0}/mo from age ${intake?.longTermCareStartAge || 80}
-        - Legacy Goal: $${intake?.legacyGoalAmount || 0}
-        
-        Financial Data:
-        - Assets: ${assets.map(a => `${a.name}: $${a.value}`).join(', ')}
-        - Debts: ${debts.map(d => `${d.name}: $${d.amount}`).join(', ')}
-        - Subscriptions: ${subs.map(s => `${s.name}: $${s.amount}`).join(', ')}
+      let portfolioValue = 0;
+      const portfolioBreakdown: Record<string, number> = { "pre-tax": 0, "roth": 0, "taxable": 0 };
+      const nwPortfolios = portfolios.filter((p) => p.includeInNetWorth);
+      for (const p of nwPortfolios) {
+        const holdings = await storage.getHoldings(p.id);
+        const pVal = holdings.reduce((sum, h) => sum + Number(h.shares) * Number(h.currentPrice), 0);
+        portfolioValue += pVal;
+        portfolioBreakdown[p.taxType || "pre-tax"] = (portfolioBreakdown[p.taxType || "pre-tax"] || 0) + pVal;
+      }
 
-        Factor in the monthly savings rate as ongoing contributions and the expected annual return for growth projections.
-        Consider whether retirement income (${intake?.withdrawalRate || '4'}% annual withdrawal + Social Security) covers the monthly expenses.
-        Provide a 3-5 step plan with a specific income breakdown using the client's ${intake?.withdrawalRate || '4'}% withdrawal rate from total assets. Do NOT default to 4% if the client has set a different rate.
-      `;
+      const currentAge = Number(intake?.age || 30);
+      const targetAge = Number(intake?.targetRetirementAge || 65);
+      const yearsToRetire = Math.max(0, targetAge - currentAge);
+      const annualReturn = Number(intake?.expectedAnnualReturn || 7) / 100;
+      const monthlyContrib = Number(intake?.monthlyRetirementContribution || 0);
+      const currentSavings = Number(intake?.currentRetirementSavings || 0);
+      const withdrawalRate = Number(intake?.withdrawalRate || 4) / 100;
+      const inflationRate = Number(intake?.inflationRate || 3) / 100;
+      const effectiveTaxRate = Number(intake?.effectiveTaxRate || 15) / 100;
+      const ssAmount = Number(intake?.socialSecurityAmount || 0);
+      const ssStartAge = intake?.socialSecurityStartAge
+        ? Number(intake.socialSecurityStartAge)
+        : currentAge + Number(intake?.yearsUntilSocialSecurity || 10);
+      const monthlyRetirementExpenses = Number(intake?.monthlyRetirementExpenses || 0) || Number(intake?.monthlyExpenses || 0);
+      const healthcareCost = Number(intake?.estimatedHealthcareCost || 0);
+      const medicareAge = Number(intake?.medicareEligibilityAge || 65);
+      const legacyGoal = Number(intake?.legacyGoalAmount || 0);
+
+      const projectedNestEgg = projectNestEgg({ currentSavings, portfolioValue, monthlyContrib, annualReturn, yearsToRetire });
+      const inflatedExpenses = monthlyRetirementExpenses * Math.pow(1 + inflationRate, yearsToRetire);
+      const healthcareAtRetirement = targetAge < medicareAge ? healthcareCost : 0;
+      const adjustedExpenses = inflatedExpenses + healthcareAtRetirement;
+      const ssAtRetirement = targetAge >= ssStartAge ? ssAmount : 0;
+
+      const totalWithdrawable = currentSavings + portfolioValue;
+      const preTaxFrac = totalWithdrawable > 0 ? (currentSavings + (portfolioBreakdown["pre-tax"] || 0)) / totalWithdrawable : 1;
+      const rothFrac = totalWithdrawable > 0 ? (portfolioBreakdown["roth"] || 0) / totalWithdrawable : 0;
+      const taxableFrac = totalWithdrawable > 0 ? (portfolioBreakdown["taxable"] || 0) / totalWithdrawable : 0;
+      const monthlyGross = (projectedNestEgg * withdrawalRate) / 12;
+      const monthlyWithdrawal = monthlyGross * preTaxFrac * (1 - effectiveTaxRate)
+        + monthlyGross * taxableFrac * (1 - effectiveTaxRate * 0.5)
+        + monthlyGross * rothFrac;
+      const totalRetirementIncome = monthlyWithdrawal + ssAtRetirement;
+      const coverageRatio = adjustedExpenses > 0 ? (totalRetirementIncome / adjustedExpenses) : 1;
+
+      const structuredRecs = await buildStructuredRecommendations(intake, assets, debts, portfolioValue, portfolioBreakdown);
+      const criticalCount = structuredRecs.filter(r => r.priority === "critical").length;
+      const highCount = structuredRecs.filter(r => r.priority === "high").length;
+
+      const prompt = `You are a retirement planning analysis tool providing an educational "Retirement Glidepath" overview. Frame ALL output as educational observations, NOT financial advice. Use phrases like "based on these numbers, one approach could be..." or "this profile suggests..." rather than "you should" or "I recommend". For informational and educational purposes only.
+
+IMPORTANT: The retirement calculator has already projected the following numbers — your narrative MUST be consistent with these pre-computed values. Do NOT re-derive or contradict them.
+
+## Pre-Computed Calculator Results (use these exact numbers)
+- Projected Nest Egg at Retirement: $${Math.round(projectedNestEgg).toLocaleString()}
+- Projected Monthly After-Tax Withdrawal: $${Math.round(monthlyWithdrawal).toLocaleString()}/mo
+- Social Security at Retirement Start: $${Math.round(ssAtRetirement).toLocaleString()}/mo
+- Total Monthly Retirement Income: $${Math.round(totalRetirementIncome).toLocaleString()}/mo
+- Inflation-Adjusted Monthly Expenses: $${Math.round(adjustedExpenses).toLocaleString()}/mo
+- Income Coverage Ratio: ${Math.round(coverageRatio * 100)}%
+- Pre-Tax Portfolio %: ${Math.round(preTaxFrac * 100)}%
+- Roth Portfolio %: ${Math.round(rothFrac * 100)}%
+- Priority Issues Detected: ${criticalCount} critical, ${highCount} high-priority
+
+## Client Profile
+- Current Age: ${currentAge} | Target Retirement Age: ${targetAge} | Years to Retirement: ${yearsToRetire}
+- Spouse: Age ${intake?.spouseAge || "N/A"}
+- Lifestyle Goal: ${intake?.retirementLifestyle || "comfortable"}
+- Current Income: $${Number(intake?.currentIncome || 0).toLocaleString()} ${intake?.currentIncomeFrequency || "monthly"}${intake?.spouseCurrentIncome ? ` + Spouse $${Number(intake.spouseCurrentIncome).toLocaleString()} ${intake.spouseCurrentIncomeFrequency || "monthly"}` : ""}
+- Monthly Retirement Contribution: $${monthlyContrib.toLocaleString()}/mo
+- Current Retirement Savings: $${currentSavings.toLocaleString()}
+- Portfolio Value (net worth portfolios): $${Math.round(portfolioValue).toLocaleString()} (Pre-tax: $${Math.round(portfolioBreakdown["pre-tax"] || 0).toLocaleString()}, Roth: $${Math.round(portfolioBreakdown["roth"] || 0).toLocaleString()}, Taxable: $${Math.round(portfolioBreakdown["taxable"] || 0).toLocaleString()})
+- Expected Annual Return: ${(annualReturn * 100).toFixed(1)}% | Withdrawal Rate: ${(withdrawalRate * 100).toFixed(1)}%
+- SS Starts at Age ${ssStartAge} ($${ssAmount.toLocaleString()}/mo) | Spouse SS: Age ${intake?.spouseSocialSecurityStartAge || "N/A"} ($${Number(intake?.spouseSocialSecurityAmount || 0).toLocaleString()}/mo)
+- Monthly Expenses: $${Number(intake?.monthlyExpenses || 0).toLocaleString()} | Retirement Expenses: $${monthlyRetirementExpenses.toLocaleString()}
+- Inflation: ${(inflationRate * 100).toFixed(1)}% | Effective Tax Rate: ${(effectiveTaxRate * 100).toFixed(0)}%${intake?.hasRothAccounts ? " (has Roth)" : ""}
+- Healthcare (pre-Medicare): $${healthcareCost.toLocaleString()}/mo | Medicare at ${medicareAge}
+- Long-Term Care: $${Number(intake?.longTermCareCost || 0).toLocaleString()}/mo from age ${intake?.longTermCareStartAge || 80}
+- Legacy Goal: $${legacyGoal.toLocaleString()}
+- Primary Goal: ${intake?.primaryGoal} | Risk Tolerance: ${intake?.riskTolerance}
+- Cash Buffer: $${Number(intake?.monthlySavingsRate || 0).toLocaleString()} (lump sum liquidity reserve)
+- Assets: ${assets.map(a => `${a.name}: $${a.value}`).join(", ") || "None listed"}
+- Debts: ${debts.map(d => `${d.name}: $${d.amount} at ${d.interestRate}%`).join(", ") || "None listed"}
+- Subscriptions: ${subs.map(s => `${s.name}: $${s.amount}/${s.billingCycle}`).join(", ") || "None listed"}
+
+## Output Format
+Provide a Retirement Glidepath Report with these sections using ## and ### markdown headers:
+1. ## Executive Summary (3-4 sentences using the exact pre-computed numbers above)
+2. ## Retirement Income Analysis (income vs. expenses breakdown, coverage ratio analysis)
+3. ## Key Planning Priorities (address the ${criticalCount + highCount} critical/high-priority items detected)
+4. ## Portfolio & Tax Strategy (pre-tax vs Roth mix, withdrawal sequencing, RMD planning if relevant)
+5. ## Healthcare & Longevity Planning (pre-Medicare gap, LTC, inflation impact)
+6. ## Your ${yearsToRetire}-Year Glidepath (year-by-year narrative of key milestones)
+7. ## Next Steps (3-5 actionable educational observations, specific to this profile)
+
+Be specific — reference actual dollar amounts from the pre-computed results. Use the client's ${(withdrawalRate * 100).toFixed(1)}% withdrawal rate throughout, never default to 4% if different.`;
 
       const aiResponse = await aiClient.chat.completions.create({
-        model: "gpt-5.1",
+        model: "gpt-4o-mini",
         messages: [{ role: "user", content: prompt }],
+        temperature: 0.6,
+        max_tokens: 2000,
       });
 
       res.json({ insights: aiResponse.choices[0]?.message?.content || "Could not generate insights." });
     } catch (error) {
-      console.error(error);
+      console.error("[insights/generate]", error);
       res.status(500).json({ message: "Failed to generate insights" });
     }
   });
 
+  // ── Goals guidance ──────────────────────────────────────────────────────
   app.post("/api/goals/guidance", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
@@ -396,7 +632,7 @@ export async function registerRoutes(
         storage.getDebts(userId),
         storage.getSubscriptions(userId),
         storage.getIntakeForm(userId),
-        storage.getPortfolios(userId)
+        storage.getPortfolios(userId),
       ]);
 
       let portfolioValue = 0;
@@ -414,42 +650,35 @@ export async function registerRoutes(
       const netWorth = totalAssets + Number(intake?.primaryHomeValue || 0) + Number(intake?.currentRetirementSavings || 0) + portfolioValue - totalDebts;
       const monthlyExpenses = Number(intake?.monthlyExpenses || 0);
       const withdrawalRate = Number(intake?.withdrawalRate || 4) / 100;
-      const monthlyWithdrawal = netWorth * withdrawalRate / 12;
-      const totalMonthlyIncome = Number(intake?.monthlyIncome || 0) + Number(intake?.spouseMonthlyIncome || 0) + monthlyWithdrawal;
+      const annualReturn = Number(intake?.expectedAnnualReturn || 7) / 100;
+      const yearsToRetire = Math.max(0, Number(intake?.targetRetirementAge || 65) - Number(intake?.age || 30));
+      const projectedNestEgg = projectNestEgg({
+        currentSavings: Number(intake?.currentRetirementSavings || 0),
+        portfolioValue,
+        monthlyContrib: Number(intake?.monthlyRetirementContribution || 0),
+        annualReturn,
+        yearsToRetire,
+      });
+      const monthlyWithdrawal = (projectedNestEgg * withdrawalRate) / 12;
+      const ssAmount = Number(intake?.socialSecurityAmount || 0);
+      const totalMonthlyIncome = monthlyWithdrawal + ssAmount;
       const readinessScore = monthlyExpenses > 0 ? Math.min(100, Math.round((totalMonthlyIncome / monthlyExpenses) * 100)) : 50;
 
-      const prompt = `You are a retirement planning analysis tool. Based on the following client profile, provide exactly 4 specific observations about this retirement glidepath. Frame each as an educational observation (e.g., "This profile suggests...", "Based on these numbers...", "One consideration is...") rather than direct financial advice. These are for informational purposes only and should not be taken as personalized financial advice.
+      const prompt = `You are a retirement planning analysis tool. Based on this client profile, provide exactly 4 specific observations about their "${intake?.primaryGoal || "retirement"}" goal. Frame each as educational insight (e.g., "This profile suggests...", "Based on these numbers...", "One consideration is..."). NOT financial advice.
 
 Client Profile:
-- Age: ${intake?.age || 'Unknown'}, Spouse Age: ${intake?.spouseAge || 'N/A'}
-- Target Retirement Age: ${intake?.targetRetirementAge || 65}
-- Primary Goal: ${intake?.primaryGoal || 'Not set'}
-- Risk Tolerance: ${intake?.riskTolerance || 'Medium'}
-- Retirement Lifestyle: ${intake?.retirementLifestyle || 'comfortable'}
-- Current Income: $${intake?.currentIncome || 0} (${intake?.currentIncomeFrequency || 'monthly'})${intake?.spouseCurrentIncome && Number(intake.spouseCurrentIncome) > 0 ? `, Spouse: $${intake.spouseCurrentIncome} (${intake.spouseCurrentIncomeFrequency || 'monthly'})` : ''}
-- Post-Retirement Monthly Income: $${intake?.monthlyIncome || 0}
-- Spouse Monthly Income: $${intake?.spouseMonthlyIncome || 0}
-- Monthly Expenses: $${monthlyExpenses}
-- Retirement Cash Buffer (total lump sum, NOT monthly): $${intake?.monthlySavingsRate || 0} — one-time liquidity reserve drawn down monthly to bridge early retirement before Social Security starts
-- Monthly 401k/Retirement Contribution: $${intake?.monthlyRetirementContribution || 0}/mo
-- Current Retirement Savings: $${intake?.currentRetirementSavings || 0}
-- Expected Annual Return: ${intake?.expectedAnnualReturn || 7}%
-- Withdrawal Rate: ${(withdrawalRate * 100).toFixed(1)}%
-- Net Worth (estimated): $${netWorth.toLocaleString()}
-- Portfolio Breakdown: Pre-Tax $${Math.round(portfolioBreakdown["pre-tax"]).toLocaleString()}, Roth $${Math.round(portfolioBreakdown["roth"]).toLocaleString()}, Taxable $${Math.round(portfolioBreakdown["taxable"]).toLocaleString()}
-- Retirement Readiness Score: ${readinessScore}%
-- Social Security: Starts at age ${intake?.socialSecurityStartAge || (intake?.age ? intake.age + (intake?.yearsUntilSocialSecurity || 10) : 'N/A')} ($${intake?.socialSecurityAmount || 0}/mo)
-- Spouse SS: Starts at age ${intake?.spouseSocialSecurityStartAge || (intake?.spouseAge && intake?.spouseYearsUntilSocialSecurity != null ? intake.spouseAge + intake.spouseYearsUntilSocialSecurity : 'N/A')} ($${intake?.spouseSocialSecurityAmount || 0}/mo)
-- Assumed Inflation Rate: ${intake?.inflationRate || 3}%
-- Effective Tax Rate on Withdrawals: ${intake?.effectiveTaxRate || 15}%${intake?.hasRothAccounts ? ' (has Roth accounts)' : ''}
-- Pre-Medicare Healthcare Cost: $${intake?.estimatedHealthcareCost || 0}/mo (Medicare at ${intake?.medicareEligibilityAge || 65})
-- Long-Term Care Estimate: $${intake?.longTermCareCost || 0}/mo from age ${intake?.longTermCareStartAge || 80}
-- Legacy/Estate Goal: $${intake?.legacyGoalAmount || 0}
-- Assets: ${assets.map(a => `${a.name}: $${a.value}`).join(', ') || 'None listed'}
-- Debts: ${debts.map(d => `${d.name}: $${d.amount} at ${d.interestRate}%`).join(', ') || 'None listed'}
-- Subscriptions: ${subs.map(s => `${s.name}: $${s.amount}/${s.billingCycle}`).join(', ') || 'None listed'}
+- Age: ${intake?.age || "Unknown"}, Spouse: ${intake?.spouseAge || "N/A"} | Target Retirement: ${intake?.targetRetirementAge || 65}
+- Primary Goal: ${intake?.primaryGoal || "Not set"} | Risk: ${intake?.riskTolerance || "Medium"} | Lifestyle: ${intake?.retirementLifestyle || "comfortable"}
+- Projected Nest Egg: $${Math.round(projectedNestEgg).toLocaleString()} | Monthly Retirement Income: $${Math.round(totalMonthlyIncome).toLocaleString()}
+- Readiness Score: ${readinessScore}% | Withdrawal Rate: ${(withdrawalRate * 100).toFixed(1)}%
+- Net Worth: $${Math.round(netWorth).toLocaleString()} | Portfolio: Pre-Tax $${Math.round(portfolioBreakdown["pre-tax"] || 0).toLocaleString()}, Roth $${Math.round(portfolioBreakdown["roth"] || 0).toLocaleString()}
+- Monthly Expenses: $${monthlyExpenses.toLocaleString()} | Healthcare (pre-Medicare): $${Number(intake?.estimatedHealthcareCost || 0).toLocaleString()}/mo
+- LTC: $${Number(intake?.longTermCareCost || 0).toLocaleString()}/mo from age ${intake?.longTermCareStartAge || 80}
+- Legacy Goal: $${Number(intake?.legacyGoalAmount || 0).toLocaleString()}
+- SS at age ${intake?.socialSecurityStartAge || "N/A"}: $${Number(intake?.socialSecurityAmount || 0).toLocaleString()}/mo
+- Debts: ${debts.map(d => `${d.name}: $${d.amount} at ${d.interestRate}%`).join(", ") || "None"}
 
-Respond ONLY with a JSON array of exactly 4 strings. Each string should be a specific observation (2-3 sentences) framed as educational insight, NOT financial advice. Use language like "Based on this profile...", "One area worth exploring...", "This data suggests..." rather than "You should" or "I recommend". Focus on their primary goal of "${intake?.primaryGoal || 'retirement'}". Consider inflation impact, tax efficiency, healthcare gap coverage, long-term care planning, and estate goals. Do not include any other text, markdown, or formatting outside the JSON array.`;
+Respond ONLY with a JSON array of exactly 4 strings. Each string: 2-3 sentences, educational framing, specific dollar amounts where relevant. No markdown, no other text.`;
 
       const aiResponse = await aiClient.chat.completions.create({
         model: "gpt-4o-mini",
@@ -463,9 +692,8 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string should be a spe
         recommendations = JSON.parse(content);
         if (!Array.isArray(recommendations)) throw new Error("Not an array");
       } catch {
-        recommendations = content.split('\n').filter((line: string) => line.trim().length > 10).slice(0, 4);
+        recommendations = content.split("\n").filter((line: string) => line.trim().length > 10).slice(0, 4);
       }
-
       res.json({ recommendations });
     } catch (error) {
       console.error("[goals/guidance]", error);
@@ -473,7 +701,46 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string should be a spe
     }
   });
 
-  // --- Portfolio Routes ---
+  // ── Market Indexes ───────────────────────────────────────────────────────
+  const MARKET_INDEXES = [
+    { symbol: "SPY", name: "S&P 500" },
+    { symbol: "DIA", name: "Dow Jones" },
+    { symbol: "QQQ", name: "Nasdaq" },
+    { symbol: "IWM", name: "Russell 2000" },
+    { symbol: "VT", name: "Global Markets" },
+    { symbol: "TLT", name: "20+ Yr Treasury" },
+  ];
+
+  let indexCache: { data: any[]; ts: number } = { data: [], ts: 0 };
+
+  app.get("/api/market-indexes", async (_req, res) => {
+    try {
+      if (Date.now() - indexCache.ts < 5 * 60 * 1000 && indexCache.data.length > 0) {
+        return res.json(indexCache.data);
+      }
+      const results: any[] = [];
+      for (const idx of MARKET_INDEXES) {
+        const quote = await getStockQuote(idx.symbol);
+        if (quote) {
+          results.push({
+            symbol: idx.symbol,
+            name: idx.name,
+            price: quote.price,
+            change: quote.change,
+            changePercent: quote.changePercent,
+          });
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      indexCache = { data: results, ts: Date.now() };
+      res.json(results);
+    } catch (e) {
+      console.error("[market-indexes] Error:", e);
+      res.status(500).json({ message: "Failed to fetch market indexes" });
+    }
+  });
+
+  // ── Portfolio Routes ─────────────────────────────────────────────────────
   async function verifyPortfolioOwnership(userId: string, portfolioId: number) {
     const portfolio = await storage.getPortfolioById(portfolioId);
     if (!portfolio || portfolio.userId !== userId) return null;
@@ -501,19 +768,25 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string should be a spe
       }
       res.json(quotes);
     } catch (e: any) {
-      console.error("[ticker-quotes] Error:", e);
-      res.status(500).json({ message: "Failed to fetch ticker quotes" });
+      res.status(500).json({ message: e.message });
     }
   });
 
   app.get("/api/portfolios/asset-allocation", isAuthenticated, async (req: any, res) => {
     try {
-      const holdings = await storage.getAllUserHoldings(req.user.claims.sub);
-      const allocation = await computeAssetAllocation(holdings);
+      const userId = req.user.claims.sub;
+      const portfolios = await storage.getPortfolios(userId);
+      const nwPortfolios = portfolios.filter(p => p.includeInNetWorth);
+      const allHoldings: any[] = [];
+      for (const p of nwPortfolios) {
+        const holdings = await storage.getHoldings(p.id);
+        allHoldings.push(...holdings);
+      }
+      if (allHoldings.length === 0) return res.json([]);
+      const allocation = await computeAssetAllocation(allHoldings);
       res.json(allocation);
     } catch (e: any) {
-      console.error("[asset-allocation] Error:", e);
-      res.status(500).json({ message: "Failed to compute asset allocation" });
+      res.status(500).json({ message: e.message });
     }
   });
 
@@ -529,15 +802,11 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string should be a spe
 
   app.patch(api.portfolios.update.path, isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
       const id = Number(req.params.id);
-      const portfolio = await verifyPortfolioOwnership(userId, id);
+      const portfolio = await verifyPortfolioOwnership(req.user.claims.sub, id);
       if (!portfolio) return res.status(404).json({ message: "Portfolio not found" });
-      const data: any = {};
-      if (req.body.name !== undefined) data.name = req.body.name;
-      if (req.body.includeInNetWorth !== undefined) data.includeInNetWorth = req.body.includeInNetWorth;
-      if (req.body.taxType !== undefined) data.taxType = req.body.taxType;
-      const updated = await storage.updatePortfolio(id, data);
+      const { name, includeInNetWorth, taxType } = req.body;
+      const updated = await storage.updatePortfolio(id, { name, includeInNetWorth, taxType });
       res.json(updated);
     } catch (e: any) {
       res.status(400).json({ message: e.message });
@@ -545,43 +814,40 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string should be a spe
   });
 
   app.delete(api.portfolios.delete.path, isAuthenticated, async (req: any, res) => {
-    const userId = req.user.claims.sub;
-    const id = Number(req.params.id);
-    const portfolio = await verifyPortfolioOwnership(userId, id);
-    if (!portfolio) return res.status(404).json({ message: "Portfolio not found" });
-    await storage.deletePortfolio(id);
-    res.status(204).send();
+    try {
+      const id = Number(req.params.id);
+      const portfolio = await verifyPortfolioOwnership(req.user.claims.sub, id);
+      if (!portfolio) return res.status(404).json({ message: "Portfolio not found" });
+      await storage.deletePortfolio(id);
+      res.status(204).send();
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
   });
 
   app.get(api.portfolios.holdings.path, isAuthenticated, async (req: any, res) => {
-    const userId = req.user.claims.sub;
-    const id = Number(req.params.id);
-    const portfolio = await verifyPortfolioOwnership(userId, id);
-    if (!portfolio) return res.status(404).json({ message: "Portfolio not found" });
-    const holdings = await storage.getHoldings(id);
-    res.json(holdings);
+    try {
+      const portfolioId = Number(req.params.id);
+      const portfolio = await verifyPortfolioOwnership(req.user.claims.sub, portfolioId);
+      if (!portfolio) return res.status(404).json({ message: "Portfolio not found" });
+      const holdings = await storage.getHoldings(portfolioId);
+      res.json(holdings);
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
   });
 
   app.post(api.portfolios.addHolding.path, isAuthenticated, enforceFreeHoldingsLimit, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
       const portfolioId = Number(req.params.id);
-      const portfolio = await verifyPortfolioOwnership(userId, portfolioId);
+      const portfolio = await verifyPortfolioOwnership(req.user.claims.sub, portfolioId);
       if (!portfolio) return res.status(404).json({ message: "Portfolio not found" });
-      const inputSchema = api.portfolios.addHolding.input.omit({ portfolioId: true }).extend({
-        shares: z.coerce.string(),
-        costBasis: z.coerce.string(),
-      });
-      const input = inputSchema.parse(req.body);
-      const symbol = input.symbol.toUpperCase();
-      const price = await getStockPrice(symbol);
-      const holding = await storage.addHolding({
-        ...input,
-        symbol,
-        portfolioId,
-        currentPrice: price ? price.toFixed(2) : "0",
-      });
-      res.status(201).json(holding);
+      const input = api.portfolios.addHolding.input.parse(req.body);
+      const holding = await storage.addHolding(portfolioId, input);
+      const price = await getStockPrice(input.symbol);
+      if (price !== null) await storage.updateHoldingPrice(holding.id, price.toFixed(2));
+      const updated = await storage.getHoldingById(holding.id);
+      res.status(201).json(updated);
     } catch (e: any) {
       res.status(400).json({ message: e.message });
     }
@@ -590,11 +856,10 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string should be a spe
   app.patch(api.holdings.update.path, isAuthenticated, async (req: any, res) => {
     try {
       const id = Number(req.params.id);
-      const userId = req.user.claims.sub;
       const holding = await storage.getHoldingById(id);
       if (!holding) return res.status(404).json({ message: "Holding not found" });
       const portfolio = await storage.getPortfolioById(holding.portfolioId);
-      if (!portfolio || portfolio.userId !== userId) return res.status(403).json({ message: "Forbidden" });
+      if (!portfolio || portfolio.userId !== req.user.claims.sub) return res.status(403).json({ message: "Forbidden" });
       const { shares, costBasis, symbol } = req.body;
       if (shares !== undefined && (isNaN(Number(shares)) || Number(shares) <= 0)) return res.status(400).json({ message: "Shares must be a positive number" });
       if (costBasis !== undefined && (isNaN(Number(costBasis)) || Number(costBasis) < 0)) return res.status(400).json({ message: "Cost basis must be a non-negative number" });
@@ -609,11 +874,10 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string should be a spe
   app.delete(api.holdings.delete.path, isAuthenticated, async (req: any, res) => {
     try {
       const id = Number(req.params.id);
-      const userId = req.user.claims.sub;
       const holding = await storage.getHoldingById(id);
       if (!holding) return res.status(404).json({ message: "Holding not found" });
       const portfolio = await storage.getPortfolioById(holding.portfolioId);
-      if (!portfolio || portfolio.userId !== userId) return res.status(403).json({ message: "Forbidden" });
+      if (!portfolio || portfolio.userId !== req.user.claims.sub) return res.status(403).json({ message: "Forbidden" });
       await storage.deleteHolding(id);
       res.status(204).send();
     } catch (e: any) {
@@ -630,10 +894,7 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string should be a spe
         const holdings = await storage.getHoldings(p.id);
         for (const h of holdings) {
           const price = await getStockPrice(h.symbol);
-          if (price !== null) {
-            await storage.updateHoldingPrice(h.id, price.toFixed(2));
-            updated++;
-          }
+          if (price !== null) { await storage.updateHoldingPrice(h.id, price.toFixed(2)); updated++; }
         }
       }
       res.json({ updated });
@@ -648,177 +909,69 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string should be a spe
       const portfolioId = Number(req.params.id);
       const portfolio = await verifyPortfolioOwnership(userId, portfolioId);
       if (!portfolio) return res.status(404).json({ message: "Portfolio not found" });
-
       const holdings = await storage.getHoldings(portfolioId);
-      if (holdings.length === 0) {
-        return res.status(400).json({ message: "Portfolio has no holdings to analyze" });
-      }
-
+      if (holdings.length === 0) return res.status(400).json({ message: "Portfolio has no holdings to analyze" });
       const composition = await computeAssetAllocation(holdings);
       const intake = await storage.getIntakeForm(userId);
-
       const holdingsSummary = holdings.map((h: any) => {
         const value = Number(h.shares) * Number(h.currentPrice);
         const cost = Number(h.shares) * Number(h.costBasis);
         const gain = value - cost;
         const gainPct = cost > 0 ? ((gain / cost) * 100).toFixed(1) : "0";
-        return `${h.symbol}: ${Number(h.shares).toFixed(2)} shares @ $${Number(h.currentPrice).toFixed(2)} (cost $${Number(h.costBasis).toFixed(2)}, gain ${gain >= 0 ? '+' : ''}${gainPct}%)`;
-      }).join('\n');
-
+        return `${h.symbol}: ${Number(h.shares).toFixed(2)} shares @ $${Number(h.currentPrice).toFixed(2)} (cost $${Number(h.costBasis).toFixed(2)}, gain ${gain >= 0 ? "+" : ""}${gainPct}%)`;
+      }).join("\n");
       const totalValue = holdings.reduce((sum: number, h: any) => sum + Number(h.shares) * Number(h.currentPrice), 0);
-      const sectorSummary = composition.map((s: any) => `${s.name}: $${s.value.toLocaleString()} (${((s.value / totalValue) * 100).toFixed(1)}%)`).join('\n');
-
+      const sectorSummary = composition.map((s: any) => `${s.name}: $${s.value.toLocaleString()} (${((s.value / totalValue) * 100).toFixed(1)}%)`).join("\n");
       const currentAge = Number(intake?.age || 30);
       const retirementAge = Number(intake?.targetRetirementAge || 65);
       const yearsToRetirement = Math.max(0, retirementAge - currentAge);
-
       let targetStocks: number, targetBonds: number, phase: string, phaseGuidance: string;
-      if (yearsToRetirement <= 0) {
-        targetStocks = 40; targetBonds = 60; phase = "In Retirement";
-        phaseGuidance = "This investor is already retired. Capital preservation and income generation are the top priorities. A conservative 40/60 stock-to-bond allocation helps protect against sequence-of-returns risk while maintaining some growth to outpace inflation.";
-      } else if (yearsToRetirement <= 2) {
-        targetStocks = 50; targetBonds = 50; phase = "Near Retirement (0-2 years)";
-        phaseGuidance = "This investor is within 2 years of retirement. Shift toward a balanced 50/50 allocation to reduce volatility and protect accumulated savings. Begin building a cash reserve for the first 1-2 years of withdrawals.";
-      } else if (yearsToRetirement <= 5) {
-        targetStocks = 60; targetBonds = 40; phase = "Approaching Retirement (3-5 years)";
-        phaseGuidance = "This investor is 3-5 years from retirement. A 60/40 allocation begins the transition toward capital preservation while maintaining enough growth potential to reach the target nest egg. Gradually reduce equity exposure each year.";
-      } else if (yearsToRetirement <= 10) {
-        targetStocks = 70; targetBonds = 30; phase = "Mid-Career (6-10 years)";
-        phaseGuidance = "This investor has 6-10 years until retirement. A 70/30 allocation balances growth with increasing stability. Start thinking about reducing concentrated positions and moving toward broad index funds.";
-      } else if (yearsToRetirement <= 20) {
-        targetStocks = 80; targetBonds = 20; phase = "Growth Phase (11-20 years)";
-        phaseGuidance = "This investor has 11-20 years until retirement. An 80/20 growth-oriented allocation is appropriate — maximize returns through low-cost index funds while bonds provide a stability buffer during market downturns.";
-      } else {
-        targetStocks = 90; targetBonds = 10; phase = "Early Career (20+ years)";
-        phaseGuidance = "This investor has 20+ years until retirement. An aggressive 90/10 allocation maximizes long-term compounding. Time is on their side to ride out market volatility. Focus on low-cost total market index funds.";
-      }
+      if (yearsToRetirement <= 0) { targetStocks = 40; targetBonds = 60; phase = "In Retirement"; phaseGuidance = "Capital preservation and income generation are the top priorities. A conservative 40/60 allocation protects against sequence-of-returns risk."; }
+      else if (yearsToRetirement <= 2) { targetStocks = 50; targetBonds = 50; phase = "Near Retirement (0-2 years)"; phaseGuidance = "Shift toward 50/50 to reduce volatility. Begin building a 1-2 year cash reserve for withdrawals."; }
+      else if (yearsToRetirement <= 5) { targetStocks = 60; targetBonds = 40; phase = "Approaching Retirement (3-5 years)"; phaseGuidance = "60/40 begins the transition toward capital preservation while maintaining growth."; }
+      else if (yearsToRetirement <= 10) { targetStocks = 70; targetBonds = 30; phase = "Mid-Career (6-10 years)"; phaseGuidance = "70/30 balances growth with stability. Start reducing concentrated positions."; }
+      else if (yearsToRetirement <= 20) { targetStocks = 80; targetBonds = 20; phase = "Growth Phase (11-20 years)"; phaseGuidance = "80/20 growth allocation — maximize returns through low-cost index funds."; }
+      else { targetStocks = 90; targetBonds = 10; phase = "Early Career (20+ years)"; phaseGuidance = "90/10 aggressive allocation maximizes long-term compounding."; }
       const allocationLabel = `${targetStocks}/${targetBonds}`;
+      const prompt = `You are a portfolio analysis tool evaluating holdings for retirement readiness. Frame all output as educational observations, NOT financial advice. Use language like "This portfolio appears to...", "Based on this allocation...", "One consideration might be...".
 
-      const prompt = `You are a portfolio analysis tool that evaluates holdings based on current market conditions, portfolio blend strength, and retirement timeline. Focus on low-cost index fund strategies. Frame all output as educational observations for informational purposes only — NOT as personalized financial advice. Use language like "This portfolio appears to...", "Based on this allocation...", "One consideration might be..." rather than "You should" or "I recommend".
+PORTFOLIO HOLDINGS:\n${holdingsSummary}
+Total Value: $${totalValue.toLocaleString()}
+SECTOR ALLOCATION:\n${sectorSummary}
+INVESTOR: Age ${currentAge} | Retiring at ${retirementAge} | ${yearsToRetirement} years away | ${phase}
+Risk: ${intake?.riskTolerance || "Medium"} | Withdrawal Rate: ${intake?.withdrawalRate || 4}% | Portfolio Tax Type: ${portfolio.taxType || "pre-tax"}
+TARGET: ${allocationLabel} stocks/bonds — ${phaseGuidance}
 
-PORTFOLIO HOLDINGS:
-${holdingsSummary}
-
-Total Portfolio Value: $${totalValue.toLocaleString()}
-
-SECTOR ALLOCATION:
-${sectorSummary}
-
-INVESTOR PROFILE:
-- Age: ${currentAge}
-- Target Retirement Age: ${retirementAge}
-- Years to Retirement: ${yearsToRetirement}
-- Retirement Phase: ${phase}
-- Risk Tolerance: ${intake?.riskTolerance || 'Medium'}
-- Primary Goal: ${intake?.primaryGoal || 'Not set'}
-- Monthly Expenses: $${intake?.monthlyExpenses || 0}
-- Withdrawal Rate: ${intake?.withdrawalRate || 4}%
-- Assumed Inflation Rate: ${intake?.inflationRate || 3}%
-- Effective Tax Rate on Withdrawals: ${intake?.effectiveTaxRate || 15}%${intake?.hasRothAccounts ? ' (has Roth accounts — partially tax-free)' : ''}
-- Pre-Medicare Healthcare Cost: $${intake?.estimatedHealthcareCost || 0}/mo (Medicare at age ${intake?.medicareEligibilityAge || 65})
-- Long-Term Care Est.: $${intake?.longTermCareCost || 0}/mo starting age ${intake?.longTermCareStartAge || 80}
-- Legacy/Estate Goal: $${intake?.legacyGoalAmount || 0}
-- Portfolio Tax Type: ${portfolio.taxType || 'not specified'}
-
-TARGET ALLOCATION STRATEGY (based on retirement timeline):
-Target: ${targetStocks}% stocks / ${targetBonds}% bonds — ${phase}
-${phaseGuidance}
-
-The allocation should get progressively more conservative as retirement approaches:
-- 20+ years out: ~90/10 (aggressive growth)
-- 11-20 years out: ~80/20 (growth)
-- 6-10 years out: ~70/30 (moderate growth)
-- 3-5 years out: ~60/40 (balanced, transitioning)
-- 0-2 years out: ~50/50 (capital preservation)
-- In retirement: ~40/60 (income-focused, conservative)
-
-Respond with ONLY a valid JSON object (no markdown, no explanation) with this exact structure:
+Respond ONLY with a valid JSON object (no markdown, no explanation):
 {
-  "riskScore": <number 1-100, where 1=very conservative/safe, 100=very aggressive/risky>,
-  "grade": "<letter grade A+ through F based on how well this portfolio aligns with the ${allocationLabel} target for someone ${yearsToRetirement} years from retirement>",
-  "gradeReason": "<one sentence explaining the grade, referencing the retirement timeline>",
-  "targetComparison": "<2-3 sentences observing how this portfolio compares to the target ${allocationLabel} allocation for the ${phase} phase. Note how close or far the current stock/bond split is from the target. If too aggressive or too conservative for this timeline, note that.>",
-  "marketConditionNote": "<2-3 sentences observing how this portfolio appears positioned given current market conditions and the ${phase} timeline. Note sector concentration, downside protection adequacy, and whether the risk level matches someone ${yearsToRetirement} years from retirement.>",
-  "recommendations": [
-    "<observation 1 — specific to the ${phase} timeline, framed as educational insight>",
-    "<observation 2 — specific to the ${phase} timeline, framed as educational insight>",
-    "<observation 3 — specific to the ${phase} timeline, framed as educational insight>",
-    "<observation 4 — specific to the ${phase} timeline, framed as educational insight>"
-  ]
-}
-
-IMPORTANT GUIDELINES:
-- Frame ALL output as educational observations, NOT financial advice.
-- The retirement timeline is the PRIMARY factor — a portfolio that's appropriate for someone 20 years out is too risky for someone 3 years out, and vice versa.
-- Grade harshly if the portfolio's risk level doesn't match the retirement timeline (e.g., 90% stocks when 2 years from retirement = poor grade).
-- Grade favorably if the allocation closely matches the target ${allocationLabel} blend for the ${phase} phase.
-- Note diversification patterns and low-cost index fund alternatives (VTI, VXUS, BND, SCHD) where relevant.
-- Consider sector concentration risk — heavy weighting in any single sector is worth noting, especially as retirement nears.
-- Be specific — reference actual ticker symbols and percentages.
-- The client's chosen withdrawal rate is ${intake?.withdrawalRate || 4}% — use this as the baseline for retirement income planning, not the standard 4% rule.`;
-
+  "riskScore": <1-100>,
+  "grade": "<A+ through F>",
+  "gradeReason": "<one sentence referencing the retirement timeline>",
+  "targetComparison": "<2-3 sentences comparing to ${allocationLabel} target for ${phase}>",
+  "marketConditionNote": "<2-3 sentences on positioning for ${phase}>",
+  "recommendations": ["<obs 1>","<obs 2>","<obs 3>","<obs 4>"]
+}`;
       const response = await aiClient.chat.completions.create({
         model: "gpt-4o-mini",
         messages: [{ role: "user", content: prompt }],
-        max_completion_tokens: 1000,
-        temperature: 0.3,
+        temperature: 0.6,
       });
-
-      const content = response.choices[0]?.message?.content?.trim() || "{}";
-      const cleaned = content.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
-
+      const content = response.choices[0]?.message?.content || "{}";
       let analysis;
       try {
+        const cleaned = content.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
         analysis = JSON.parse(cleaned);
       } catch {
-        return res.status(500).json({ message: "Failed to parse AI analysis" });
+        analysis = { riskScore: 50, grade: "N/A", gradeReason: "Analysis unavailable", targetComparison: content.slice(0, 200), marketConditionNote: "", recommendations: [] };
       }
-
-      res.json({
-        ...analysis,
-        composition,
-        totalValue,
-        analysisDate: new Date().toISOString(),
-      });
-    } catch (error) {
-      console.error("[portfolio/analyze]", error);
+      res.json(analysis);
+    } catch (e: any) {
+      console.error("[portfolios/analyze]", e);
       res.status(500).json({ message: "Failed to analyze portfolio" });
     }
   });
 
-  app.post("/api/welcome", isAuthenticated, async (req: any, res) => {
-    try {
-      const userId = req.user.claims.sub;
-      const schema = z.object({
-        salutation: z.string().optional().default(""),
-        firstName: z.string().optional().default(""),
-        lastName: z.string().optional().default(""),
-        email: z.string().optional().default(""),
-        mobilePhone: z.string().optional().default(""),
-        smsOptIn: z.boolean().optional().default(false),
-        emailOptIn: z.boolean().optional().default(false),
-      });
-      const input = schema.parse(req.body);
-      const user = await authStorage.upsertUser({
-        id: userId,
-        salutation: input.salutation || null,
-        firstName: input.firstName || null,
-        lastName: input.lastName || null,
-        email: input.email || null,
-        mobilePhone: input.mobilePhone || null,
-        smsOptIn: input.smsOptIn,
-        emailOptIn: input.emailOptIn,
-        welcomeCompleted: true,
-      });
-      const { password: _, ...safeUser } = user;
-      res.json(safeUser);
-    } catch (e: any) {
-      res.status(400).json({ message: e.message });
-    }
-  });
-
   // ── T009: PDF Report Export (Plus+) ──────────────────────────────────────
-  // GET /api/report/pdf — generates a full retirement report PDF via Python/reportlab
   app.get("/api/report/pdf", isAuthenticated, requireTier("plus"), async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
@@ -880,61 +1033,64 @@ IMPORTANT GUIDELINES:
     }
   });
 
-  // ── T008: AI Financial Chat (Pro) ────────────────────────────────────────
-  // POST /api/chat/financial — streaming SSE with full financial context injected server-side
-  app.post("/api/chat/financial", isAuthenticated, requireTier("pro"), async (req: any, res) => {
+  // ── Assets ───────────────────────────────────────────────────────────────
+  app.get(api.assets.list.path, isAuthenticated, async (req: any, res) => {
+    res.json(await storage.getAssets(req.user.claims.sub));
+  });
+  app.post(api.assets.create.path, isAuthenticated, async (req: any, res) => {
     try {
-      const { messages = [], systemPrompt } = req.body as {
-        messages: Array<{ role: "user" | "assistant"; content: string }>;
-        systemPrompt?: string;
-      };
+      const input = api.assets.create.input.parse(req.body);
+      res.status(201).json(await storage.createAsset(req.user.claims.sub, input));
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+  app.delete(api.assets.delete.path, isAuthenticated, async (req: any, res) => {
+    try {
+      const id = Number(req.params.id);
+      const existing = await storage.getAssetById(id);
+      if (!existing || existing.userId !== req.user.claims.sub) return res.status(404).json({ message: "Asset not found" });
+      await storage.deleteAsset(id);
+      res.status(204).send();
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
 
-      if (!Array.isArray(messages) || messages.length === 0) {
-        return res.status(400).json({ message: "messages array is required" });
-      }
+  // ── Debts ────────────────────────────────────────────────────────────────
+  app.get(api.debts.list.path, isAuthenticated, async (req: any, res) => {
+    res.json(await storage.getDebts(req.user.claims.sub));
+  });
+  app.post(api.debts.create.path, isAuthenticated, async (req: any, res) => {
+    try {
+      const input = api.debts.create.input.parse(req.body);
+      res.status(201).json(await storage.createDebt(req.user.claims.sub, input));
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+  app.delete(api.debts.delete.path, isAuthenticated, async (req: any, res) => {
+    try {
+      const id = Number(req.params.id);
+      const existing = await storage.getDebtById(id);
+      if (!existing || existing.userId !== req.user.claims.sub) return res.status(404).json({ message: "Debt not found" });
+      await storage.deleteDebt(id);
+      res.status(204).send();
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
 
-      // SSE headers
-      res.setHeader("Content-Type", "text/event-stream");
-      res.setHeader("Cache-Control", "no-cache");
-      res.setHeader("Connection", "keep-alive");
-      res.flushHeaders();
-
-      const systemContent = systemPrompt?.trim() || [
-        "You are a retirement planning AI advisor for GlidePathway.",
-        "Provide specific, personalized, educational guidance based on the user's financial profile.",
-        "Frame advice as observations and considerations, not directives — this is for informational purposes only.",
-        "Use markdown formatting with ## headers, bullet lists, and **bold** key numbers.",
-        "End every response with a brief educational caveat.",
-      ].join(" ");
-
-      const stream = await aiClient.chat.completions.create({
-        model: "gpt-5.1",
-        messages: [
-          { role: "system", content: systemContent },
-          ...messages.map(m => ({ role: m.role as "user" | "assistant", content: m.content })),
-        ],
-        stream: true,
-        max_completion_tokens: 2048,
-      });
-
-      for await (const chunk of stream) {
-        const content = chunk.choices[0]?.delta?.content ?? "";
-        if (content) {
-          res.write(`data: ${JSON.stringify({ content })}\n\n`);
-        }
-      }
-
-      res.write("data: [DONE]\n\n");
-      res.end();
-    } catch (error: any) {
-      console.error("[chat/financial]", error);
-      if (res.headersSent) {
-        res.write(`data: ${JSON.stringify({ error: "Stream error" })}\n\n`);
-        res.end();
-      } else {
-        res.status(500).json({ message: "Failed to stream response" });
-      }
-    }
+  // ── Subscriptions ────────────────────────────────────────────────────────
+  app.get(api.subscriptions.list.path, isAuthenticated, async (req: any, res) => {
+    res.json(await storage.getSubscriptions(req.user.claims.sub));
+  });
+  app.post(api.subscriptions.create.path, isAuthenticated, async (req: any, res) => {
+    try {
+      const input = api.subscriptions.create.input.parse(req.body);
+      res.status(201).json(await storage.createSubscription(req.user.claims.sub, input));
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+  app.delete(api.subscriptions.delete.path, isAuthenticated, async (req: any, res) => {
+    try {
+      const id = Number(req.params.id);
+      const existing = await storage.getSubscriptionById(id);
+      if (!existing || existing.userId !== req.user.claims.sub) return res.status(404).json({ message: "Subscription not found" });
+      await storage.deleteSubscription(id);
+      res.status(204).send();
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
   });
 
   return httpServer;

@@ -1,8 +1,9 @@
-import { useAssets, useDebts, useSubscriptions, useIntake, usePortfolios } from "@/hooks/use-finance";
+import { useAssets, useDebts, useSubscriptions, useIntake, usePortfolios, useRecommendations } from "@/hooks/use-finance";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { StatCard } from "@/components/ui/StatCard";
 import { StockTicker } from "@/components/StockTicker";
-import { CreditCard, TrendingUp, Target, PiggyBank, AlertCircle, DollarSign } from "lucide-react";
+import { CreditCard, TrendingUp, Target, PiggyBank, AlertCircle, DollarSign, AlertTriangle } from "lucide-react";
+import { Link } from "wouter";
 import { RetirementReadinessChart } from "@/components/ui/RetirementReadinessChart";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid, AreaChart, Area, ReferenceLine } from "recharts";
 import { useQuery } from "@tanstack/react-query";
@@ -56,6 +57,7 @@ export default function Dashboard() {
   const { data: portfoliosList = [], isLoading: loadingPortfolios } = usePortfolios();
   const { data: allHoldings = [], isLoading: loadingHoldings } = useAllUserHoldings();
   const { data: assetAllocation = [], isLoading: loadingAllocation } = useAssetAllocation();
+  const { data: recsData } = useRecommendations();
   const chartStyles = useChartStyles();
 
   const retirementSavings = Number(intake?.currentRetirementSavings || 0);
@@ -260,6 +262,26 @@ export default function Dashboard() {
         <StockTicker />
         <TrialBanner />
 
+        {/* Recommendations alert banner */}
+        {recsData && recsData.recommendations && (() => {
+          const critical = recsData.recommendations.filter((r: any) => r.priority === "critical").length;
+          const high = recsData.recommendations.filter((r: any) => r.priority === "high").length;
+          const urgent = critical + high;
+          if (urgent === 0) return null;
+          return (
+            <Link href="/insights">
+              <div className="flex items-center gap-3 p-3.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800/50 cursor-pointer hover:bg-red-100 dark:hover:bg-red-950/50 transition-colors">
+                <AlertTriangle size={16} className="text-red-600 dark:text-red-400 shrink-0" />
+                <p className="text-sm text-red-800 dark:text-red-300 flex-1">
+                  <strong>{urgent} planning item{urgent > 1 ? "s" : ""}</strong> need{urgent === 1 ? "s" : ""} attention —
+                  {critical > 0 ? ` ${critical} critical` : ""}{critical > 0 && high > 0 ? " and" : ""}{high > 0 ? ` ${high} high-priority` : ""}.
+                  <span className="underline ml-1">View recommendations →</span>
+                </p>
+              </div>
+            </Link>
+          );
+        })()}
+
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div>
             <h1 className="text-3xl font-display font-bold text-foreground tracking-tight" data-testid="text-page-title">Financial Overview</h1>
@@ -403,8 +425,8 @@ export default function Dashboard() {
                 </div>
                 <div className="w-full space-y-2 mt-2">
                   {retirementIncomeData.map((item) => (
-                    <div key={item.name} className="flex items-center gap-3">
-                      <div className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: item.fill }} />
+                    <div key={item.name} className="flex items-center gap-2">
+                      <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: item.fill }} />
                       <div className="flex items-baseline gap-2">
                         <p className="text-xs text-muted-foreground">{item.name}</p>
                         <p className="text-sm font-bold">${item.value.toLocaleString()}/mo</p>
@@ -518,6 +540,42 @@ export default function Dashboard() {
           </div>
         </div>
 
+        {/* Quick-action cards */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <Link href="/insights">
+            <div className="glass-panel p-5 rounded-2xl cursor-pointer hover:shadow-md transition-all hover:-translate-y-0.5 group">
+              <div className="flex items-center gap-3 mb-2">
+                <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center group-hover:bg-primary/20 transition-colors">
+                  <Target size={18} className="text-primary" />
+                </div>
+                <span className="font-semibold text-sm">Retirement Planning</span>
+              </div>
+              <p className="text-xs text-muted-foreground">View AI recommendations, scenario modeling, and your full retirement analysis.</p>
+            </div>
+          </Link>
+          <Link href="/portfolio">
+            <div className="glass-panel p-5 rounded-2xl cursor-pointer hover:shadow-md transition-all hover:-translate-y-0.5 group">
+              <div className="flex items-center gap-3 mb-2">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/10 flex items-center justify-center group-hover:bg-emerald-500/20 transition-colors">
+                  <TrendingUp size={18} className="text-emerald-600 dark:text-emerald-400" />
+                </div>
+                <span className="font-semibold text-sm">Portfolio</span>
+              </div>
+              <p className="text-xs text-muted-foreground">Track holdings, refresh prices, and get AI portfolio analysis aligned to your timeline.</p>
+            </div>
+          </Link>
+          <Link href="/debts">
+            <div className="glass-panel p-5 rounded-2xl cursor-pointer hover:shadow-md transition-all hover:-translate-y-0.5 group">
+              <div className="flex items-center gap-3 mb-2">
+                <div className="w-9 h-9 rounded-xl bg-orange-500/10 flex items-center justify-center group-hover:bg-orange-500/20 transition-colors">
+                  <CreditCard size={18} className="text-orange-600 dark:text-orange-400" />
+                </div>
+                <span className="font-semibold text-sm">Debt Tracker</span>
+              </div>
+              <p className="text-xs text-muted-foreground">Manage debts, see interest costs, and understand the impact on your retirement timeline.</p>
+            </div>
+          </Link>
+        </div>
       </div>
     </AppLayout>
   );

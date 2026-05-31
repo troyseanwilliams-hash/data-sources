@@ -22,7 +22,8 @@ export const api = {
     submit: { method: 'POST' as const, path: '/api/intake' as const, input: insertIntakeFormSchema, responses: { 201: z.custom<typeof intakeForms.$inferSelect>() } },
   },
   insights: {
-    generate: { method: 'POST' as const, path: '/api/insights/generate' as const, responses: { 200: z.object({ insights: z.string() }) } }
+    generate: { method: 'POST' as const, path: '/api/insights/generate' as const, responses: { 200: z.object({ insights: z.string() }) } },
+    recommendations: { method: 'GET' as const, path: '/api/insights/recommendations' as const, responses: { 200: z.object({ recommendations: z.array(z.any()), generatedAt: z.string() }) } },
   },
   portfolios: {
     list: { method: 'GET' as const, path: '/api/portfolios' as const },
