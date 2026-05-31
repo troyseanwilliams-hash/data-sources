@@ -328,7 +328,8 @@ function YearByYearSection({ intake, portfolioValuePreTax, portfolioValueRoth, p
   const spouseSS = Number(intake?.spouseSocialSecurityAmount || 0);
   const ssStartAge = intake?.socialSecurityStartAge ? Number(intake.socialSecurityStartAge) : currentAge + Number(intake?.yearsUntilSocialSecurity || 10);
   const spouseSSStartAge = intake?.spouseSocialSecurityStartAge ? Number(intake.spouseSocialSecurityStartAge) : null;
-  const monthlyExpenses = Number(intake?.monthlyRetirementExpenses || intake?.monthlyExpenses || 0);
+  // Keep current vs retirement expenses separate — retirement expenses only apply post-retirement
+  const retirementMonthlyExpenses = Number(intake?.monthlyRetirementExpenses || intake?.monthlyExpenses || 0);
   const medicareAge = Number(intake?.medicareEligibilityAge || 65);
   const preMedicareCost = Number(intake?.estimatedHealthcareCost || 0);
   const ltcCost = Number(intake?.longTermCareCost || 0);
@@ -360,14 +361,16 @@ function YearByYearSection({ intake, portfolioValuePreTax, portfolioValueRoth, p
     const balanceStart = balance;
     const inflMult = Math.pow(1 + inflationRate, yr);
 
-    const annualExpenses = monthlyExpenses * 12 * inflMult;
+    // Pre-retirement: expenses come from income, not the portfolio — show 0 for portfolio rows
+    // Post-retirement: retirement expenses are drawn from the portfolio
+    const annualExpenses = isRetired ? retirementMonthlyExpenses * 12 * inflMult : 0;
     const hcAnnual = isRetired && age < medicareAge ? preMedicareCost * 12 * inflMult : 0;
-    const ltcAnnual = age >= ltcStartAge ? ltcCost * 12 * inflMult : 0;
+    const ltcAnnual = isRetired && age >= ltcStartAge ? ltcCost * 12 * inflMult : 0;
     const totalExpenses = annualExpenses + hcAnnual + ltcAnnual;
 
     const hasUserSS = age >= ssStartAge;
     const hasSpouseSS = spouseSSStartAge !== null && age >= spouseSSStartAge;
-    const ssAnnual = ((hasUserSS ? yourSS : 0) + (hasSpouseSS ? spouseSS : 0)) * 12 * inflMult;
+    const ssAnnual = isRetired ? ((hasUserSS ? yourSS : 0) + (hasSpouseSS ? spouseSS : 0)) * 12 * inflMult : 0;
 
     let contrib = 0;
     let withdrawal = 0;
@@ -383,7 +386,8 @@ function YearByYearSection({ intake, portfolioValuePreTax, portfolioValueRoth, p
       balance = Math.max(0, balance * (1 + annualReturn) - grossWithdrawal);
     }
 
-    const surplus = ssAnnual + withdrawal - totalExpenses;
+    // Surplus only meaningful in retirement — 0 during accumulation (expenses covered by income)
+    const surplus = isRetired ? ssAnnual + withdrawal - totalExpenses : 0;
 
     rows.push({
       age,
