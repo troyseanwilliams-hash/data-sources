@@ -204,7 +204,8 @@ export function MonteCarloPanel({ intake, portfolioValue, retirementSavings, tot
     : null;
   const sigma = sigmaFromRisk(intake?.riskTolerance);
 
-  const startBalance = portfolioValue + retirementSavings + totalAssets;
+  // Simulations use liquid/investable assets only — physical assets (home etc.) are not withdrawable
+  const startBalance = portfolioValue + retirementSavings;
 
   // ── Run simulations ───────────────────────────────────────────────────────
   const { fanData, histogram, successRate, metrics } = useMemo(() => {

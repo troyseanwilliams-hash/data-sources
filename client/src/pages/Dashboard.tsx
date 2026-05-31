@@ -139,10 +139,12 @@ export default function Dashboard() {
     projectedNestEgg = projectedNestEgg * (1 + annualReturn) + (monthlyRetirementContribution * 12);
   }
 
-  const projectedWithdrawable = projectedNestEgg + totalAssets;
-  const monthlyWithdrawalGross = (projectedWithdrawable * withdrawalRatePct) / 12;
-  const totalWithdrawable = totalAssets + retirementSavings + portfolioValue;
-  const preTaxBase = totalAssets + retirementSavings + portfolioValuePreTax;
+  // Withdrawal rate applies only to liquid/investable assets (portfolio + retirement savings),
+  // NOT physical assets like home value — those are not withdrawable at a 4% rate.
+  const monthlyWithdrawalGross = (projectedNestEgg * withdrawalRatePct) / 12;
+  // Tax fractions also only apply to investment accounts, not physical assets
+  const totalWithdrawable = retirementSavings + portfolioValue;
+  const preTaxBase = retirementSavings + portfolioValuePreTax;
   const taxableBase = portfolioValueTaxable;
   const rothBase = portfolioValueRoth;
   const preTaxFraction = totalWithdrawable > 0 ? preTaxBase / totalWithdrawable : 1;
@@ -154,15 +156,22 @@ export default function Dashboard() {
   const monthlyWithdrawal = preTaxWithdrawal + taxableWithdrawal + rothWithdrawal;
   const effectiveTaxPaid = monthlyWithdrawalGross - monthlyWithdrawal;
 
+  // Other post-retirement income (pension, part-time work, annuity, etc.)
+  const otherRetirementIncome = Number(intake?.monthlyIncome || 0) + Number(intake?.spouseMonthlyIncome || 0);
+
   const inflatedExpensesAtRetirement = monthlyRetirementExpenses * Math.pow(1 + inflationRate, yearsToRetire);
   const healthcareAtRetirement = targetAge < medicareAge ? healthcareCost : 0;
   const adjustedRetirementExpenses = inflatedExpensesAtRetirement + healthcareAtRetirement;
 
+  // SS active at retirement date (respects start ages)
   const ssAtRetirement = (targetAge >= userSSStartAge ? yourSS : 0) + (spouseSSStartAge !== null && targetAge >= spouseSSStartAge ? spouseSS : 0);
-  const totalRetirementIncomeAtStart = monthlyWithdrawal + ssAtRetirement;
-
+  // Full SS once all benefits phase in (for "eventual" income display)
   const ssFullyActive = yourSS + (spouseSSStartAge !== null ? spouseSS : 0);
-  const totalRetirementIncome = monthlyWithdrawal + ssFullyActive;
+
+  // At-retirement income: withdrawal + SS that has already started + other income (pension etc.)
+  const totalRetirementIncomeAtStart = monthlyWithdrawal + ssAtRetirement + otherRetirementIncome;
+  // Eventual full income once all SS phases in
+  const totalRetirementIncome = monthlyWithdrawal + ssFullyActive + otherRetirementIncome;
 
   const incomeCoverageScore = adjustedRetirementExpenses > 0
     ? Math.min((totalRetirementIncomeAtStart / adjustedRetirementExpenses) * 100, 100)
@@ -210,12 +219,14 @@ export default function Dashboard() {
     const hasUserSS = age >= userSSStartAge;
     const hasSpouseSS = spouseSSStartAge !== null && age >= spouseSSStartAge;
     const ssAnnual = ((hasUserSS ? yourSS : 0) + (hasSpouseSS ? spouseSS : 0)) * Math.pow(1 + inflationRate, year) * 12;
+    // Other retirement income (pension, part-time, annuity) — COLA-adjusted
+    const otherIncomeAnnual = isRetired ? otherRetirementIncome * Math.pow(1 + inflationRate, year) * 12 : 0;
 
     if (!isRetired) {
       const contributionAnnual = monthlyRetirementContribution * 12;
       gpBalance = gpBalance * (1 + annualReturn) + contributionAnnual;
     } else {
-      let expensesToCover = Math.max(0, totalExpensesAnnual - ssAnnual);
+      let expensesToCover = Math.max(0, totalExpensesAnnual - ssAnnual - otherIncomeAnnual);
       if (gpBuffer > 0 && expensesToCover > 0) {
         const bufferUsed = Math.min(gpBuffer, expensesToCover);
         gpBuffer -= bufferUsed;
@@ -240,10 +251,12 @@ export default function Dashboard() {
   const bufferMonths = bufferMonthlyDraw > 0 ? Math.ceil(totalCashBuffer / bufferMonthlyDraw) : 0;
   const bufferRunsOutAge = targetAge + Math.floor(bufferMonths / 12);
 
+  // Pie chart shows income at retirement date — SS only included if it has started by then
   const retirementIncomeData = [
     { name: `${Number(intake?.withdrawalRate || 4)}% Withdrawal`, value: Math.round(monthlyWithdrawal), fill: '#4f46e5' },
-    { name: 'Your SS', value: Math.round(yourSS), fill: '#10b981' },
-    { name: 'Spouse SS', value: Math.round(spouseSS), fill: '#f59e0b' },
+    { name: targetAge >= userSSStartAge ? 'Your SS' : `Your SS (starts ${userSSStartAge})`, value: Math.round(targetAge >= userSSStartAge ? yourSS : 0), fill: '#10b981' },
+    { name: spouseSSStartAge !== null && targetAge >= spouseSSStartAge ? 'Spouse SS' : `Spouse SS (starts ${spouseSSStartAge ?? '—'})`, value: Math.round(spouseSSStartAge !== null && targetAge >= spouseSSStartAge ? spouseSS : 0), fill: '#f59e0b' },
+    { name: 'Other Income', value: Math.round(otherRetirementIncome), fill: '#8b5cf6' },
   ].filter(d => d.value > 0);
 
   if (loadingAssets || loadingDebts || loadingSubs || loadingIntake || loadingPortfolios) {
@@ -307,10 +320,10 @@ export default function Dashboard() {
           />
           <StatCard 
             title="Est. Monthly Retirement Income" 
-            value={`$${Math.round(totalRetirementIncome).toLocaleString()}`} 
+            value={`$${Math.round(totalRetirementIncomeAtStart).toLocaleString()}`} 
             icon={<Target />} 
             delay={0.2}
-            tooltip={`After-tax income: ${Number(intake?.withdrawalRate || 4)}% withdrawal ($${Math.round(monthlyWithdrawalGross).toLocaleString()} gross − $${Math.round(effectiveTaxPaid).toLocaleString()} tax = $${Math.round(monthlyWithdrawal).toLocaleString()} net) + Social Security.${rothBase > 0 ? ` Roth portfolios ($${Math.round(rothBase).toLocaleString()}) are tax-free.` : ''}${taxableBase > 0 ? ` Taxable portfolios taxed at reduced rate.` : ''}`}
+            tooltip={`Income at retirement (age ${targetAge}): ${Number(intake?.withdrawalRate || 4)}% withdrawal from $${Math.round(projectedNestEgg).toLocaleString()} nest egg ($${Math.round(monthlyWithdrawalGross).toLocaleString()} gross − $${Math.round(effectiveTaxPaid).toLocaleString()} tax = $${Math.round(monthlyWithdrawal).toLocaleString()} net)${ssAtRetirement > 0 ? ` + SS $${Math.round(ssAtRetirement).toLocaleString()}/mo` : ""}${otherRetirementIncome > 0 ? ` + other income $${Math.round(otherRetirementIncome).toLocaleString()}/mo` : ""}${ssFullyActive > ssAtRetirement ? `. Rises to $${Math.round(totalRetirementIncome).toLocaleString()}/mo once all SS phases in.` : ""}${rothBase > 0 ? ` Roth portfolios ($${Math.round(rothBase).toLocaleString()}) are tax-free.` : ''}${taxableBase > 0 ? ` Taxable portfolios taxed at reduced rate.` : ''} Note: home equity and physical assets are excluded from the withdrawal calculation — only liquid investment accounts are withdrawable at a sustained rate.`}
           />
           <StatCard 
             title="Retirement Cash Buffer" 

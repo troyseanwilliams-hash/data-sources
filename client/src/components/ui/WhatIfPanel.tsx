@@ -203,7 +203,8 @@ export function WhatIfPanel({ intake, portfolioValue, retirementSavings, totalAs
   );
 
   // ── Project both paths ──────────────────────────────────────────────────
-  const startBalance = portfolioValue + retirementSavings + totalAssets;
+  // Physical assets (home etc.) excluded — withdrawal rate applies to liquid accounts only
+  const startBalance = portfolioValue + retirementSavings;
 
   const baselineData = useMemo(() =>
     projectGlidepath(baseline, startBalance, currentAge, yourSS, spouseSS, spouseSSStartAge),
