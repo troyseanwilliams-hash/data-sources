@@ -86,14 +86,15 @@ function TaxImpactSection({ intake, portfolioValuePreTax, portfolioValueRoth, po
   const monthlyContrib = Number(intake?.monthlyRetirementContribution || 0);
 
   // Project nest egg at retirement
+  const cashBuffer = Number(intake?.monthlySavingsRate || 0);
   const currentNestEgg = retirementSavings + portfolioValuePreTax + portfolioValueRoth + portfolioValueTaxable;
   let projectedNestEgg = currentNestEgg;
   for (let y = 0; y < yearsToRetire; y++) {
     projectedNestEgg = projectedNestEgg * (1 + annualReturn) + monthlyContrib * 12;
   }
 
-  // Withdrawal rate applies only to liquid/investable nest egg, not physical assets (home etc.)
-  const totalWithdrawable = Math.max(projectedNestEgg, 0);
+  // Total liquid capital = projected nest egg + cash buffer (physical assets excluded)
+  const totalWithdrawable = Math.max(projectedNestEgg + cashBuffer, 0);
   const grossMonthly = (totalWithdrawable * withdrawalRatePct) / 12;
 
   // Fractions by account type (use projected proportions)
@@ -333,8 +334,9 @@ function YearByYearSection({ intake, portfolioValuePreTax, portfolioValueRoth, p
   const ltcCost = Number(intake?.longTermCareCost || 0);
   const ltcStartAge = Number(intake?.longTermCareStartAge || 80);
 
-  // Build year-by-year table (liquid investment accounts only — physical assets excluded)
-  let balance = retirementSavings + portfolioValuePreTax + portfolioValueRoth + portfolioValueTaxable;
+  // Build year-by-year table — liquid accounts + cash buffer (physical assets excluded)
+  const cashBuf = Number(intake?.monthlySavingsRate || 0);
+  let balance = retirementSavings + portfolioValuePreTax + portfolioValueRoth + portfolioValueTaxable + cashBuf;
 
   const rows: Array<{
     age: number;

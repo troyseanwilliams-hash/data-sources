@@ -204,8 +204,9 @@ export function MonteCarloPanel({ intake, portfolioValue, retirementSavings, tot
     : null;
   const sigma = sigmaFromRisk(intake?.riskTolerance);
 
-  // Simulations use liquid/investable assets only — physical assets (home etc.) are not withdrawable
-  const startBalance = portfolioValue + retirementSavings;
+  // Simulations use liquid assets: investments + cash buffer (physical assets excluded)
+  const cashBuffer = Number(intake?.monthlySavingsRate || 0);
+  const startBalance = portfolioValue + retirementSavings + cashBuffer;
 
   // ── Run simulations ───────────────────────────────────────────────────────
   const { fanData, histogram, successRate, metrics } = useMemo(() => {

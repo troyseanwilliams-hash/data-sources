@@ -139,13 +139,15 @@ export default function Dashboard() {
     projectedNestEgg = projectedNestEgg * (1 + annualReturn) + (monthlyRetirementContribution * 12);
   }
 
-  // Withdrawal rate applies only to liquid/investable assets (portfolio + retirement savings),
-  // NOT physical assets like home value — those are not withdrawable at a 4% rate.
-  const monthlyWithdrawalGross = (projectedNestEgg * withdrawalRatePct) / 12;
-  // Tax fractions also only apply to investment accounts, not physical assets
-  const totalWithdrawable = retirementSavings + portfolioValue;
+  // Total liquid capital at retirement = projected investment nest egg + cash buffer lump sum.
+  // Cash is already liquid and contributes to sustainable withdrawal just like invested assets.
+  // Physical assets (home value) are still excluded — those are not withdrawable at a 4% rate.
+  const totalCapitalAtRetirement = projectedNestEgg + monthlySavings;
+  const monthlyWithdrawalGross = (totalCapitalAtRetirement * withdrawalRatePct) / 12;
+  // Tax fractions apply to investment accounts + cash (cash is taxable-equivalent)
+  const totalWithdrawable = retirementSavings + portfolioValue + monthlySavings;
   const preTaxBase = retirementSavings + portfolioValuePreTax;
-  const taxableBase = portfolioValueTaxable;
+  const taxableBase = portfolioValueTaxable + monthlySavings; // cash savings are taxable-equivalent
   const rothBase = portfolioValueRoth;
   const preTaxFraction = totalWithdrawable > 0 ? preTaxBase / totalWithdrawable : 1;
   const taxableFraction = totalWithdrawable > 0 ? taxableBase / totalWithdrawable : 0;
@@ -180,7 +182,7 @@ export default function Dashboard() {
   const inflatedAnnualExpenses = inflatedExpensesAtRetirement * 12;
   const targetNestEgg = inflatedAnnualExpenses * 25 + legacyGoal;
   const nestEggScore = targetNestEgg > 0
-    ? Math.min((projectedNestEgg / targetNestEgg) * 100, 100)
+    ? Math.min((totalCapitalAtRetirement / targetNestEgg) * 100, 100)
     : 0;
 
   const savingsRateScore = householdIncome > 0
@@ -323,7 +325,7 @@ export default function Dashboard() {
             value={`$${Math.round(totalRetirementIncomeAtStart).toLocaleString()}`} 
             icon={<Target />} 
             delay={0.2}
-            tooltip={`Income at retirement (age ${targetAge}): ${Number(intake?.withdrawalRate || 4)}% withdrawal from $${Math.round(projectedNestEgg).toLocaleString()} nest egg ($${Math.round(monthlyWithdrawalGross).toLocaleString()} gross − $${Math.round(effectiveTaxPaid).toLocaleString()} tax = $${Math.round(monthlyWithdrawal).toLocaleString()} net)${ssAtRetirement > 0 ? ` + SS $${Math.round(ssAtRetirement).toLocaleString()}/mo` : ""}${otherRetirementIncome > 0 ? ` + other income $${Math.round(otherRetirementIncome).toLocaleString()}/mo` : ""}${ssFullyActive > ssAtRetirement ? `. Rises to $${Math.round(totalRetirementIncome).toLocaleString()}/mo once all SS phases in.` : ""}${rothBase > 0 ? ` Roth portfolios ($${Math.round(rothBase).toLocaleString()}) are tax-free.` : ''}${taxableBase > 0 ? ` Taxable portfolios taxed at reduced rate.` : ''} Note: home equity and physical assets are excluded from the withdrawal calculation — only liquid investment accounts are withdrawable at a sustained rate.`}
+            tooltip={`Income at retirement (age ${targetAge}): ${Number(intake?.withdrawalRate || 4)}% withdrawal from $${Math.round(totalCapitalAtRetirement).toLocaleString()} total liquid capital (investments $${Math.round(projectedNestEgg).toLocaleString()} + cash buffer $${Math.round(monthlySavings).toLocaleString()}) = $${Math.round(monthlyWithdrawalGross).toLocaleString()} gross − $${Math.round(effectiveTaxPaid).toLocaleString()} tax = $${Math.round(monthlyWithdrawal).toLocaleString()} net${ssAtRetirement > 0 ? ` + SS $${Math.round(ssAtRetirement).toLocaleString()}/mo` : ""}${otherRetirementIncome > 0 ? ` + other income $${Math.round(otherRetirementIncome).toLocaleString()}/mo` : ""}${ssFullyActive > ssAtRetirement ? `. Rises to $${Math.round(totalRetirementIncome).toLocaleString()}/mo once all SS phases in.` : ""}${rothBase > 0 ? ` Roth accounts ($${Math.round(rothBase).toLocaleString()}) are tax-free.` : ''}${taxableBase > 0 ? ` Taxable accounts taxed at reduced rate.` : ''} Home equity and physical assets excluded.`}
           />
           <StatCard 
             title="Retirement Cash Buffer" 
