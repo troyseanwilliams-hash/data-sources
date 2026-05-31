@@ -214,13 +214,18 @@ def generate_report(data: dict) -> bytes:
     inflation    = float(intake.get("inflationRate") or 3) / 100
     tax_rate     = float(intake.get("effectiveTaxRate") or 15) / 100
     withdrawal   = float(intake.get("withdrawalRate") or 4) / 100
-    monthly_exp  = float(intake.get("monthlyRetirementExpenses") or intake.get("monthlyExpenses") or 0)
+    current_monthly_exp = float(intake.get("monthlyExpenses") or 0)
+    monthly_exp  = float(intake.get("monthlyRetirementExpenses") or current_monthly_exp or 0)
     monthly_contrib = float(intake.get("monthlyRetirementContribution") or 0)
     ret_savings  = float(intake.get("currentRetirementSavings") or 0)
+    cash_buffer  = float(intake.get("monthlySavingsRate") or 0)
     home_val     = float(intake.get("primaryHomeValue") or 0)
     your_ss      = float(intake.get("socialSecurityAmount") or 0)
     spouse_ss    = float(intake.get("spouseSocialSecurityAmount") or 0)
-    ss_start     = intake.get("socialSecurityStartAge") or (current_age + int(float(intake.get("yearsUntilSocialSecurity") or 10)))
+    ss_start     = int(float(intake.get("socialSecurityStartAge") or (current_age + int(float(intake.get("yearsUntilSocialSecurity") or 10)))))
+    sp_ss_start_raw = intake.get("spouseSocialSecurityStartAge")
+    spouse_ss_start = int(float(sp_ss_start_raw)) if sp_ss_start_raw else None
+    other_ret_income = float(intake.get("monthlyIncome") or 0) + float(intake.get("spouseMonthlyIncome") or 0)
     legacy_goal  = float(intake.get("legacyGoalAmount") or 0)
 
     total_assets = sum(float(a.get("value") or 0) for a in assets) + home_val
@@ -233,17 +238,21 @@ def generate_report(data: dict) -> bytes:
 
     net_worth = total_assets + ret_savings + portfolio_value - total_debts
 
+    # Withdrawal applies to liquid capital only: nest egg + cash buffer (home/physical assets excluded)
     projected_nest = project_nest_egg(ret_savings + portfolio_value, annual_ret, years_left, monthly_contrib)
-    projected_total = projected_nest + total_assets
-    gross_monthly = (projected_total * withdrawal) / 12
-    net_monthly   = gross_monthly * (1 - tax_rate * 0.7)  # blended
-    total_ss      = your_ss + spouse_ss
-    total_ret_income = net_monthly + total_ss
+    total_liquid   = projected_nest + cash_buffer
+    gross_monthly  = (total_liquid * withdrawal) / 12
+    net_monthly    = gross_monthly * (1 - tax_rate * 0.7)  # blended
+
+    # SS only counted if it has started by retirement date; respect separate start ages
+    ss_at_retirement = (your_ss if target_age >= ss_start else 0) + \
+                       (spouse_ss if (spouse_ss_start is not None and target_age >= spouse_ss_start) else 0)
+    total_ret_income = net_monthly + ss_at_retirement + other_ret_income
 
     inflated_exp  = monthly_exp * ((1 + inflation) ** years_left)
     income_cover  = min(100, (total_ret_income / inflated_exp * 100)) if inflated_exp > 0 else 0
     target_nest   = inflated_exp * 12 * 25 + legacy_goal
-    nest_score    = min(100, projected_nest / target_nest * 100) if target_nest > 0 else 0
+    nest_score    = min(100, total_liquid / target_nest * 100) if target_nest > 0 else 0
     readiness     = round(income_cover * 0.5 + nest_score * 0.5)
 
     # ── Build story ───────────────────────────────────────────────────────────
@@ -315,18 +324,28 @@ def generate_report(data: dict) -> bytes:
     # ── Section 3: Retirement Projections ────────────────────────────────────
     story.append(Paragraph("3. Retirement Income Projections", styles["h2"]))
 
+    ss_fully_active = your_ss + (spouse_ss if spouse_ss_start is not None else 0)
+    eventual_income = net_monthly + ss_fully_active + other_ret_income
     proj_rows = [
         ["Projected Nest Egg at Retirement", fmtfull(projected_nest)],
+        ["Cash Buffer (added to liquid base)", fmtfull(cash_buffer)],
+        ["Total Liquid Capital at Retirement", fmtfull(total_liquid)],
         ["Gross Monthly Withdrawal", fmtfull(gross_monthly)],
         ["Estimated Tax on Withdrawals", fmtfull(gross_monthly - net_monthly)],
         ["Net Monthly Withdrawal (after tax)", fmtfull(net_monthly)],
-        ["Your Social Security", f"{fmtfull(your_ss)} / mo starting {age_str(ss_start)}"],
-        ["Spouse Social Security", f"{fmtfull(spouse_ss)} / mo"],
-        ["Total Estimated Retirement Income", fmtfull(total_ret_income)],
+        ["Your Social Security", f"{fmtfull(your_ss)} / mo starting {age_str(ss_start)}" +
+            (" (not yet active at retirement)" if target_age < ss_start else "")],
+        ["Spouse Social Security", f"{fmtfull(spouse_ss)} / mo" +
+            (f" starting {age_str(spouse_ss_start)}" if spouse_ss_start else " (N/A)") +
+            (" (not yet active at retirement)" if spouse_ss_start and target_age < spouse_ss_start else "")],
+        ["Other Retirement Income (pension/other)", fmtfull(other_ret_income) + " / mo"] if other_ret_income > 0 else None,
+        ["Income at Retirement Start", fmtfull(total_ret_income) + " / mo"],
+        ["Income Once All SS Active", fmtfull(eventual_income) + " / mo"] if eventual_income > total_ret_income else None,
         ["Inflation-Adjusted Monthly Expenses", fmtfull(inflated_exp)],
         ["Monthly Surplus / (Shortfall)", fmtfull(total_ret_income - inflated_exp)],
         ["Legacy Goal", fmtfull(legacy_goal)],
     ]
+    proj_rows = [r for r in proj_rows if r is not None]
     story.append(kv_table(proj_rows))
 
     # Surplus color note
@@ -411,19 +430,27 @@ def generate_report(data: dict) -> bytes:
     # ── Section 8: Year-by-Year Snapshot (10 years) ───────────────────────────
     story.append(Paragraph("8. 10-Year Projection Snapshot", styles["h2"]))
     yr_rows = []
-    balance = ret_savings + portfolio_value
+    # Include cash buffer in starting balance (liquid capital)
+    balance = ret_savings + portfolio_value + cash_buffer
     for yr in range(11):
         age = current_age + yr
         inflM = (1 + inflation) ** yr
         is_ret = age >= target_age
         if not is_ret:
+            # Accumulation: contributions grow the portfolio; expenses come from income (not portfolio)
             balance = balance * (1 + annual_ret) + monthly_contrib * 12
+            display_exp = "$0"  # expenses not drawn from portfolio pre-retirement
         else:
-            annual_exp = monthly_exp * 12 * inflM
-            ss_annual  = (your_ss + spouse_ss) * 12 if age >= int(float(ss_start)) else 0
-            balance    = max(0, balance * (1 + annual_ret) - max(0, annual_exp - ss_annual))
+            # Retirement: portfolio covers expenses net of SS and other income
+            annual_exp  = monthly_exp * 12 * inflM
+            has_ss      = age >= ss_start
+            has_sp_ss   = spouse_ss_start is not None and age >= spouse_ss_start
+            ss_annual   = ((your_ss if has_ss else 0) + (spouse_ss if has_sp_ss else 0)) * 12
+            other_annual = other_ret_income * 12
+            balance     = max(0, balance * (1 + annual_ret) - max(0, annual_exp - ss_annual - other_annual))
+            display_exp = fmtfull(monthly_exp * inflM)
         phase = "Accumulation" if not is_ret else "Retirement"
-        yr_rows.append([str(age), phase, fmtfull(balance), fmtfull(monthly_exp * inflM)])
+        yr_rows.append([str(age), phase, fmtfull(balance), display_exp])
 
     story.append(data_table(
         ["Age", "Phase", "Est. Balance", "Monthly Exp."],
