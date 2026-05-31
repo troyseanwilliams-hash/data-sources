@@ -119,11 +119,17 @@ function Router() {
         <ProtectedRoute component={Profile} />
       </Route>
 
+      <Route path="/dashboard">
+        <Redirect to="/" />
+      </Route>
+
       <Route path="/pricing">
         <Pricing />
       </Route>
 
-      <Route component={NotFound} />
+      <Route>
+        {isAuthenticated ? <NotFound /> : <Redirect to="/login" />}
+      </Route>
     </Switch>
   );
 }
