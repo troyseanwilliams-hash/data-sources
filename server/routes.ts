@@ -703,12 +703,12 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string: 2-3 sentences,
 
   // ── Market Indexes ───────────────────────────────────────────────────────
   const MARKET_INDEXES = [
-    { symbol: "SPY", name: "S&P 500" },
-    { symbol: "DIA", name: "Dow Jones" },
-    { symbol: "QQQ", name: "Nasdaq" },
-    { symbol: "IWM", name: "Russell 2000" },
-    { symbol: "VT", name: "Global Markets" },
-    { symbol: "TLT", name: "20+ Yr Treasury" },
+    { symbol: "^GSPC", name: "S&P 500" },
+    { symbol: "^DJI",  name: "Dow Jones" },
+    { symbol: "^IXIC", name: "Nasdaq" },
+    { symbol: "^RUT",  name: "Russell 2000" },
+    { symbol: "VT",    name: "Global Markets" },
+    { symbol: "TLT",   name: "20+ Yr Treasury" },
   ];
 
   let indexCache: { data: any[]; ts: number } = { data: [], ts: 0 };
