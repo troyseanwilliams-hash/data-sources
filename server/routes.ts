@@ -715,7 +715,7 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string: 2-3 sentences,
 
   app.get("/api/market-indexes", async (_req, res) => {
     try {
-      if (Date.now() - indexCache.ts < 5 * 60 * 1000 && indexCache.data.length > 0) {
+      if (Date.now() - indexCache.ts < 30_000 && indexCache.data.length > 0) {
         return res.json(indexCache.data);
       }
       const results: any[] = [];

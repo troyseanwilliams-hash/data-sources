@@ -11,7 +11,9 @@ interface StockQuote {
 export function StockTicker() {
   const { data: quotes = [], isLoading } = useQuery<StockQuote[]>({
     queryKey: ["/api/portfolios/ticker-quotes"],
-    refetchInterval: 60000,
+    staleTime: 0,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
   });
 
   if (isLoading || quotes.length === 0) return null;
