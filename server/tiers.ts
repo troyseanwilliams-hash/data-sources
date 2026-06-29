@@ -75,36 +75,22 @@ export function getFeaturesForTier(tier: string | null | undefined): TierFeature
 
 /**
  * Returns the tier ("plus" or "pro") granted by an active Stripe subscription
- * for the given Stripe customer ID, by joining synced Stripe data:
- *   subscriptions → subscription_items → prices → products (tier metadata).
+ * for the given Stripe customer ID, by reading the stripe_tier column set by
+ * the webhook handler when Stripe events arrive.
  *
- * Returns null if no active subscription exists, the schema isn't ready,
- * or the product metadata doesn't contain a recognized tier.
+ * Returns null if no active subscription exists or stripe_tier is not set.
  */
 export async function getStripeTier(stripeCustomerId: string | null | undefined): Promise<Tier | null> {
   if (!stripeCustomerId) return null;
   try {
     const result = await pool.query(
-      `SELECT p.metadata->>'tier' AS tier
-         FROM stripe.subscriptions s
-         JOIN stripe.subscription_items si ON si.subscription = s.id
-         JOIN stripe.prices pr ON pr.id = si.price
-         JOIN stripe.products p  ON p.id  = pr.product
-        WHERE s.customer = $1
-          AND s.status IN ('active','trialing')
-        ORDER BY CASE p.metadata->>'tier'
-                   WHEN 'pro'  THEN 0
-                   WHEN 'plus' THEN 1
-                   ELSE 2
-                 END
-        LIMIT 1`,
+      `SELECT stripe_tier FROM users WHERE stripe_customer_id = $1 LIMIT 1`,
       [stripeCustomerId],
     );
-    const tier = result.rows[0]?.tier as string | undefined;
+    const tier = result.rows[0]?.stripe_tier as string | undefined;
     if (tier === "plus" || tier === "pro") return tier;
     return null;
   } catch {
-    // Stripe schema may not be initialized yet (cold boot, sync still running)
     return null;
   }
 }

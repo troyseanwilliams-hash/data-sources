@@ -74,7 +74,7 @@ async function ensurePrice(
   );
   if (match) {
     console.log(`  ✓ Price exists: $${(amount / 100).toFixed(2)}/${interval} (${match.id})`);
-    return match;
+    return match as any;
   }
   const price = await stripe.prices.create({
     product: productId,
@@ -91,14 +91,25 @@ async function main() {
   const stripe = await getUncachableStripeClient();
   console.log("Seeding Stripe products + prices…\n");
 
+  const envVars: string[] = [];
+
   for (const plan of PLANS) {
     const product = await ensureProduct(stripe, plan);
-    await ensurePrice(stripe, product.id, plan.monthly, "month", plan.tier);
-    await ensurePrice(stripe, product.id, plan.annual, "year", plan.tier);
+    const monthly = await ensurePrice(stripe, product.id, plan.monthly, "month", plan.tier);
+    const annual  = await ensurePrice(stripe, product.id, plan.annual,  "year",  plan.tier);
+    const prefix = plan.tier.toUpperCase();
+    envVars.push(`STRIPE_PRICE_${prefix}_MONTHLY=${monthly.id}`);
+    envVars.push(`STRIPE_PRICE_${prefix}_ANNUAL=${annual.id}`);
     console.log("");
   }
 
-  console.log("✓ Seed complete. Webhooks will sync products + prices to your DB.");
+  console.log("✓ Seed complete.\n");
+  console.log("Add these environment variables to your deployment:\n");
+  envVars.forEach(v => console.log(`  ${v}`));
+  console.log("\nThen register your webhook in the Stripe dashboard:");
+  console.log("  Endpoint URL: https://<your-domain>/api/stripe/webhook");
+  console.log("  Events: customer.subscription.created, customer.subscription.updated, customer.subscription.deleted");
+  console.log("\nSet the signing secret as: STRIPE_WEBHOOK_SECRET=whsec_...");
 }
 
 main().catch((err) => {

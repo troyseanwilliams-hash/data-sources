@@ -5,7 +5,7 @@ import {
   Sun, Moon, Lock, Unlock, ChevronDown, ChevronUp,
   TrendingUp, Bot, FileDown, Dices, SlidersHorizontal,
   Landmark, Users, HeartPulse, BarChart3, Briefcase,
-  Star, CheckCircle2, ArrowRight, Infinity, Clock,
+  Star, CheckCircle2, ArrowRight, Infinity, Clock, ExternalLink,
 } from "lucide-react";
 import logoIcon from "@assets/glidepathway-logo-icon.png";
 import { Badge } from "@/components/ui/badge";
@@ -158,8 +158,18 @@ function UpgradeCTA({ tierId, currentTier, label, className, trialUsed, annual }
     if (isCurrent || loading) return;
     setLoading(true);
     try {
-      // Free / downgrade: use direct PATCH (no payment needed)
+      // Downgrade / cancel: open Stripe Billing Portal so the user can manage/cancel
       if (tierId === "free" || isDowngrade) {
+        const resp = await fetch("/api/stripe/portal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.url) { window.location.href = data.url; return; }
+        }
+        // Fallback for dev/users without a Stripe customer (no subscription to cancel)
         await fetch("/api/user/tier", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -349,12 +359,26 @@ export default function Pricing() {
   const { tier: currentTier, tierLabel, trialUsed } = useTier();
   const [annual, setAnnual] = useState(false);
   const [checkoutTriggering, setCheckoutTriggering] = useState(false);
+  const [upgradeSuccess, setUpgradeSuccess] = useState(false);
   const queryClient = useQueryClient();
 
   // Auto-trigger checkout when returning from login/register with plan intent in URL
   const urlSearchParams = new URLSearchParams(window.location.search);
   const planFromUrl = urlSearchParams.get("plan");
   const intervalFromUrl = urlSearchParams.get("interval") || "month";
+
+  // Handle successful Stripe checkout return (?upgraded=1)
+  const upgradeHandledRef = useRef(false);
+  useEffect(() => {
+    if (urlSearchParams.get("upgraded") === "1" && !upgradeHandledRef.current) {
+      upgradeHandledRef.current = true;
+      window.history.replaceState({}, "", "/pricing");
+      setUpgradeSuccess(true);
+      // Refresh tier immediately so the UI shows the new plan
+      queryClient.invalidateQueries({ queryKey: ["/api/user/tier"] });
+      setTimeout(() => setUpgradeSuccess(false), 6000);
+    }
+  }, []);
 
   const startStripeCheckout = async (tierId: string, interval?: string) => {
     if (tierId !== "plus" && tierId !== "pro") return;
@@ -424,6 +448,21 @@ export default function Pricing() {
       </header>
 
       <div className="max-w-6xl mx-auto px-6 py-16">
+
+        {/* Post-checkout success banner */}
+        {upgradeSuccess && (
+          <motion.div
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-8 p-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 flex items-center gap-3"
+          >
+            <CheckCircle2 size={20} className="text-emerald-500 shrink-0" />
+            <div>
+              <p className="font-semibold text-sm text-foreground">Payment successful — welcome to {tierLabel}!</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Your new features are now active. Enjoy the upgrade.</p>
+            </div>
+          </motion.div>
+        )}
 
         {isAuthenticated && currentTier !== "pro" && nextTier && (
           <motion.div
@@ -512,88 +551,89 @@ export default function Pricing() {
                 <div className={`p-6 pb-4 ${t.headerBg} border-b border-border/30`}>
                   <h2 className="font-display text-xl font-bold text-foreground mt-5 mb-1" data-testid={`text-tier-name-${t.id}`}>{t.name}</h2>
                   <div className="flex items-end gap-1 mb-1">
-                    <span className="font-display text-4xl font-bold text-foreground">{t.priceDisplay}</span>
-                    {t.period && <span className="text-muted-foreground text-sm mb-1.5">{t.period}</span>}
+                    <span className="text-4xl font-display font-bold text-foreground" data-testid={`text-tier-price-${t.id}`}>{t.priceDisplay}</span>
+                    {t.period && <span className="text-muted-foreground text-sm mb-1">{t.period}</span>}
                   </div>
-                  {t.annualNote && (
-                    <p className={`text-xs font-medium ${annual ? "text-emerald-600" : "text-muted-foreground"}`}>{t.annualNote}</p>
-                  )}
-                  <p className="text-muted-foreground text-xs mt-2 leading-relaxed">{t.tagline}</p>
+                  {t.annualNote && <p className="text-[11px] text-muted-foreground">{t.annualNote}</p>}
+                  <p className="text-xs text-muted-foreground mt-2 leading-snug">{t.tagline}</p>
                 </div>
 
-                <div className="p-6 pt-5 flex-1 flex flex-col">
+                <div className="p-6 flex flex-col flex-1">
                   <ul className="space-y-2.5 flex-1 mb-6">
-                    {t.features.map((f, fi) => (
-                      <li key={fi} className="flex items-start gap-2.5 text-sm text-foreground">
+                    {t.features.map((f, i) => (
+                      <li key={i} className="flex items-start gap-2.5 text-sm text-foreground/90">
                         <span className={`mt-0.5 shrink-0 ${t.bulletColor}`}>{f.icon}</span>
                         <span>{f.text}</span>
                       </li>
                     ))}
                   </ul>
-                  {isAuthenticated
-                    ? <UpgradeCTA tierId={t.id} currentTier={currentTier} label={`Upgrade to ${t.name}`} className={t.buttonClass} trialUsed={trialUsed} annual={annual} />
-                    : (
-                      <a
-                        href={t.id === "free"
-                          ? "/register"
-                          : `/login?plan=${t.id}&interval=${annual ? "year" : "month"}`}
-                        className="block"
-                      >
-                        <button className={`w-full py-3 rounded-xl font-semibold text-sm transition-all hover:-translate-y-0.5 hover:shadow-md flex items-center justify-center gap-2 ${t.buttonClass}`} data-testid={`button-login-${t.id}`}>
-                          {t.id === "free" ? "Get Started Free" : `Upgrade to ${t.name}`}
-                          <ArrowRight size={14} />
-                        </button>
-                      </a>
-                    )}
+
+                  {isAuthenticated ? (
+                    <UpgradeCTA
+                      tierId={t.id}
+                      currentTier={currentTier}
+                      label={t.id === "free" ? "Downgrade to Free" : `Upgrade to ${t.name}`}
+                      className={t.buttonClass}
+                      trialUsed={!!trialUsed}
+                      annual={annual}
+                    />
+                  ) : (
+                    <a
+                      href={t.id === "free" ? "/register" : `/register?plan=${t.id}&interval=${annual ? "year" : "month"}`}
+                      className={`block w-full py-3 rounded-xl font-semibold text-sm text-center transition-all hover:-translate-y-0.5 hover:shadow-md flex items-center justify-center gap-2 ${t.buttonClass}`}
+                      data-testid={`button-get-started-${t.id}`}
+                    >
+                      {t.id === "free" ? "Get Started Free" : `Start with ${t.name}`} <ArrowRight size={14} />
+                    </a>
+                  )}
                 </div>
               </div>
             );
           })}
         </div>
 
-        <div className="mt-16 grid grid-cols-3 gap-6 max-w-2xl mx-auto text-center">
-          {STATS.map(({ value, label }) => (
-            <div key={label}>
-              <p className="font-display text-2xl font-bold text-foreground">{value}</p>
-              <p className="text-xs text-muted-foreground mt-1">{label}</p>
+        <ComparisonTable />
+
+        <div className="grid grid-cols-3 gap-6 max-w-2xl mx-auto mt-16 mb-16">
+          {STATS.map((s, i) => (
+            <div key={i} className="text-center">
+              <p className="text-3xl font-display font-bold text-foreground" data-testid={`text-stat-value-${i}`}>{s.value}</p>
+              <p className="text-xs text-muted-foreground mt-1">{s.label}</p>
             </div>
           ))}
         </div>
 
-        <ComparisonTable />
-
-        <div className="mt-20">
-          <h2 className="text-2xl font-display font-bold text-center text-foreground mb-10">What members are saying</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 max-w-5xl mx-auto">
-            {TESTIMONIALS.map(({ quote, author, subtitle }) => (
-              <div key={author} className="p-6 rounded-2xl bg-muted/30 border border-border/50">
-                <div className="flex gap-0.5 mb-4">
-                  {[...Array(5)].map((_, i) => <Star key={i} size={13} className="text-amber-400 fill-amber-400" />)}
-                </div>
-                <p className="text-sm text-foreground leading-relaxed mb-4">"{quote}"</p>
+        <div className="border border-border/30 rounded-2xl overflow-hidden mt-12">
+          <div className="grid grid-cols-1 md:grid-cols-3">
+            {TESTIMONIALS.map((t, i) => (
+              <div key={i} className={`p-6 ${i < TESTIMONIALS.length - 1 ? "border-b md:border-b-0 md:border-r border-border/30" : ""}`}>
+                <div className="flex gap-0.5 mb-3">{Array.from({length: 5}).map((_, s) => <Star key={s} size={12} className="text-amber-400 fill-current"/>)}</div>
+                <p className="text-sm text-foreground/90 leading-relaxed italic mb-3">"{t.quote}"</p>
                 <div>
-                  <p className="text-xs font-bold text-foreground">{author}</p>
-                  <p className="text-[11px] text-muted-foreground">{subtitle}</p>
+                  <p className="text-xs font-bold text-foreground">{t.author}</p>
+                  <p className="text-[10px] text-muted-foreground">{t.subtitle}</p>
                 </div>
               </div>
             ))}
           </div>
         </div>
 
-        {isAuthenticated && <DevSwitcher currentTier={currentTier} />}
-
         <FAQ />
 
-        <div className="mt-16 text-center">
-          <div className="inline-flex items-center gap-2 px-5 py-3 rounded-full border border-emerald-500/20 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400 text-sm font-semibold">
-            <Shield size={15} />
-            Cancel anytime · No contracts · Your data is always yours
-          </div>
+        <div className="text-center mt-20 pb-8">
+          <p className="text-sm text-muted-foreground">
+            Questions? <a href="mailto:support@glidepathway.com" className="text-primary font-medium hover:underline">support@glidepathway.com</a>
+            {" · "}
+            <a href="#" className="text-muted-foreground hover:text-foreground">Privacy</a>
+            {" · "}
+            <a href="#" className="text-muted-foreground hover:text-foreground">Terms</a>
+          </p>
         </div>
 
-        <p className="text-center text-xs text-muted-foreground mt-8 max-w-xl mx-auto">
-          GlidePathway is for educational and informational purposes only and does not constitute personalized financial, tax, investment, or legal advice. All projections are estimates based on user-entered assumptions.
-        </p>
+        {/* Dev tier switcher — only shown in development */}
+        {import.meta.env.DEV && (
+          <DevSwitcher currentTier={currentTier} />
+        )}
       </div>
     </div>
   );

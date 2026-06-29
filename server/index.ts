@@ -3,8 +3,7 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { initCronJobs } from "./cron";
-import { authStorage } from "./replit_integrations/auth/storage";
-import { getStripeSync } from "./stripeClient";
+import { pool } from "./db";
 
 const app = express();
 const httpServer = createServer(app);
@@ -15,8 +14,65 @@ declare module "http" {
   }
 }
 
+// ── Handle a verified Stripe event and sync tier to the users table ──────────
+async function handleStripeEvent(event: any) {
+  switch (event.type) {
+    case "customer.subscription.created":
+    case "customer.subscription.updated": {
+      const sub = event.data.object;
+      if (!sub.customer) break;
+
+      // Resolve tier from the first subscription item's product metadata
+      let tier: string | null = null;
+      try {
+        const { getUncachableStripeClient } = await import("./stripeClient");
+        const stripe = await getUncachableStripeClient();
+        if (sub.items?.data?.length > 0) {
+          const priceId = sub.items.data[0].price?.id;
+          if (priceId) {
+            const price = await stripe.prices.retrieve(priceId, { expand: ["product"] });
+            const product = price.product as any;
+            tier = product?.metadata?.tier ?? null;
+          }
+        }
+      } catch (err: any) {
+        console.error("[stripe/webhook] failed to resolve tier:", err.message);
+      }
+
+      const isActive = ["active", "trialing"].includes(sub.status);
+      if (isActive && (tier === "plus" || tier === "pro")) {
+        await pool.query(
+          `UPDATE users SET stripe_tier = $1, stripe_subscription_id = $2, updated_at = NOW() WHERE stripe_customer_id = $3`,
+          [tier, sub.id, sub.customer],
+        );
+        log(`[stripe/webhook] ${event.type}: customer=${sub.customer} → tier=${tier}`, "stripe");
+      } else {
+        await pool.query(
+          `UPDATE users SET stripe_tier = NULL, stripe_subscription_id = NULL, updated_at = NOW() WHERE stripe_customer_id = $1`,
+          [sub.customer],
+        );
+        log(`[stripe/webhook] ${event.type}: customer=${sub.customer} → cleared (status=${sub.status})`, "stripe");
+      }
+      break;
+    }
+    case "customer.subscription.deleted": {
+      const sub = event.data.object;
+      if (!sub.customer) break;
+      await pool.query(
+        `UPDATE users SET stripe_tier = NULL, stripe_subscription_id = NULL, updated_at = NOW() WHERE stripe_customer_id = $1`,
+        [sub.customer],
+      );
+      log(`[stripe/webhook] subscription deleted: customer=${sub.customer}`, "stripe");
+      break;
+    }
+    default:
+      // Unhandled events are fine — just log and return 200
+      break;
+  }
+}
+
 // ── Stripe webhook — MUST be registered BEFORE express.json() so the raw
-// body is preserved for signature verification by stripe-replit-sync.
+// body is preserved for signature verification.
 app.post(
   "/api/stripe/webhook",
   express.raw({ type: "application/json" }),
@@ -27,14 +83,21 @@ app.post(
       console.error("[stripe/webhook] req.body is not a Buffer — express.json() parsed it first.");
       return res.status(500).json({ error: "Webhook configuration error" });
     }
+    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    if (!webhookSecret) {
+      console.error("[stripe/webhook] STRIPE_WEBHOOK_SECRET env var not set");
+      return res.status(500).json({ error: "Webhook not configured" });
+    }
     try {
-      const sync = await getStripeSync();
+      const { getUncachableStripeClient } = await import("./stripeClient");
+      const stripe = await getUncachableStripeClient();
       const sig = Array.isArray(signature) ? signature[0] : signature;
-      await sync.processWebhook(req.body as Buffer, sig);
+      const event = stripe.webhooks.constructEvent(req.body as Buffer, sig, webhookSecret);
+      await handleStripeEvent(event);
       res.status(200).json({ received: true });
     } catch (err: any) {
       console.error("[stripe/webhook]", err.message);
-      res.status(400).json({ error: "Webhook processing error" });
+      res.status(400).json({ error: "Webhook processing error: " + err.message });
     }
   },
 );
@@ -86,39 +149,11 @@ app.use((req, res, next) => {
   next();
 });
 
-async function initStripe() {
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) {
-    console.warn("[stripe] DATABASE_URL missing — skipping Stripe init.");
-    return;
-  }
-  try {
-    const { runMigrations } = await import("stripe-replit-sync");
-    await runMigrations({ databaseUrl });
-    log("Stripe schema ready", "stripe");
-
-    const sync = await getStripeSync();
-    const domain = process.env.REPLIT_DOMAINS?.split(",")[0];
-    if (domain) {
-      const result = await sync.findOrCreateManagedWebhook(`https://${domain}/api/stripe/webhook`);
-      log(`Webhook configured: ${result?.webhook?.url ?? "ok"}`, "stripe");
-    }
-
-    sync
-      .syncBackfill()
-      .then(() => log("Backfill complete", "stripe"))
-      .catch((err: any) => console.error("[stripe] backfill error:", err?.message));
-  } catch (err: any) {
-    console.error("[stripe] init failed:", err?.message);
-  }
-}
-
 (async () => {
   await registerRoutes(httpServer, app);
 
-  // Initialize Stripe schema + managed webhook + backfill (non-blocking).
-  initStripe().catch((e) => console.error("[stripe] init outer error:", e?.message));
-
+  // Dev convenience: ensure admin account is seeded and pinned to pro
+  const { authStorage } = await import("./replit_integrations/auth/storage");
   const set = await authStorage.setPasswordIfMissing("troy.sean.williams@gmail.com", "Bubba@666");
   if (set) console.log(`[seed] Password set for troy.sean.williams@gmail.com`);
 

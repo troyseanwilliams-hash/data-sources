@@ -3,9 +3,11 @@ import { useIntake, useSubmitIntake } from "@/hooks/use-finance";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { User, Calendar, DollarSign, Home, Shield, Save, Loader2, TrendingUp, PiggyBank, HelpCircle, Activity, Heart, Receipt, Landmark } from "lucide-react";
+import { User, Calendar, DollarSign, Home, Shield, Save, Loader2, TrendingUp, PiggyBank, HelpCircle, Activity, Heart, Receipt, Landmark, CreditCard, ExternalLink, CheckCircle2 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ssBenefitAtAge, fraEquivalent, ssFactorAtAge, SS_FRA } from "@/lib/socialSecurity";
+import { useTier } from "@/hooks/use-tier";
+import { useQuery } from "@tanstack/react-query";
 
 function SsComparison({ claimAge, amount, testIdPrefix }: { claimAge: string; amount: string; testIdPrefix: string }) {
   const ageNum = parseFloat(claimAge);
@@ -55,6 +57,27 @@ export default function Profile() {
   const { data: intake, isLoading } = useIntake();
   const submitMutation = useSubmitIntake();
   const { toast } = useToast();
+  const { tier, tierLabel, isPlusOrHigher, isOnTrial, trialDaysLeft } = useTier();
+
+  // Fetch current Stripe subscription details
+  const { data: subData } = useQuery<{ subscription: any }>({
+    queryKey: ["/api/stripe/subscription"],
+    queryFn: () => fetch("/api/stripe/subscription", { credentials: "include" }).then(r => r.json()),
+    enabled: isPlusOrHigher,
+    staleTime: 60 * 1000,
+  });
+  const subscription = subData?.subscription;
+
+  const [portalLoading, setPortalLoading] = useState(false);
+  const openBillingPortal = async () => {
+    if (portalLoading) return;
+    setPortalLoading(true);
+    try {
+      const resp = await fetch("/api/stripe/portal", { method: "POST", credentials: "include" });
+      const data = await resp.json();
+      if (data.url) window.location.href = data.url;
+    } finally { setPortalLoading(false); }
+  };
   
   const [formData, setFormData] = useState({
     age: "",
@@ -178,6 +201,75 @@ export default function Profile() {
           <h1 data-testid="text-profile-title" className="text-3xl font-display font-bold text-foreground">Retirement Profile</h1>
           <p className="text-muted-foreground mt-1">Configure the core data driving your retirement engine.</p>
         </div>
+
+        {/* Subscription Status Card */}
+        <Card className={`border ${
+          tier === "pro"  ? "border-orange-500/20 bg-orange-500/5" :
+          tier === "plus" ? "border-primary/20 bg-primary/5" :
+          "border-border/50"
+        }`}>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2">
+              <CreditCard size={16} className={tier === "pro" ? "text-orange-500" : tier === "plus" ? "text-primary" : "text-muted-foreground"} />
+              Plan & Billing
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full ${
+                    tier === "pro"  ? "bg-orange-500/10 text-orange-600 border border-orange-500/20" :
+                    tier === "plus" ? "bg-primary/10 text-primary border border-primary/20" :
+                    "bg-muted text-muted-foreground border border-border"
+                  }`}>
+                    <CheckCircle2 size={11} />
+                    {tierLabel} Plan
+                  </span>
+                  {isOnTrial && (
+                    <span className="text-[10px] font-semibold text-amber-600 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
+                      Trial — {trialDaysLeft}d left
+                    </span>
+                  )}
+                </div>
+
+                {subscription ? (
+                  <div className="text-xs text-muted-foreground space-y-0.5 mt-1">
+                    <p>
+                      <span className="font-medium">
+                        {subscription.cancel_at_period_end ? "Cancels" : "Renews"}
+                      </span>{" "}
+                      {new Date(subscription.current_period_end * 1000).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
+                    </p>
+                    {subscription.unit_amount && (
+                      <p>
+                        ${(subscription.unit_amount / 100).toFixed(2)}/{subscription.recurring?.interval ?? "mo"}
+                      </p>
+                    )}
+                    {subscription.cancel_at_period_end && (
+                      <p className="text-amber-600 font-medium">Access continues until the period ends.</p>
+                    )}
+                  </div>
+                ) : !isPlusOrHigher ? (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    <a href="/pricing" className="text-primary font-medium hover:underline">Upgrade to Plus or Pro</a> to unlock AI analysis, advanced planning, and more.
+                  </p>
+                ) : null}
+              </div>
+
+              {isPlusOrHigher && (
+                <button
+                  onClick={openBillingPortal}
+                  disabled={portalLoading}
+                  className="shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold border border-border hover:bg-muted transition-colors disabled:opacity-50"
+                >
+                  <ExternalLink size={13} />
+                  {portalLoading ? "Loading…" : "Manage Subscription"}
+                </button>
+              )}
+            </div>
+          </CardContent>
+        </Card>
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

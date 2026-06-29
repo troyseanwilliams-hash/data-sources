@@ -1,16 +1,17 @@
 import { ReactNode, useState, useEffect } from "react";
 import { Link, useLocation } from "wouter";
-import { 
-  LayoutDashboard, 
-  Wallet, 
-  CreditCard, 
-  Lightbulb, 
+import {
+  LayoutDashboard,
+  Wallet,
+  CreditCard,
+  Lightbulb,
   Target,
   Briefcase,
   BadgeDollarSign,
   LogOut,
   MoreHorizontal,
   X,
+  Settings2,
 } from "lucide-react";
 import logoIcon from "@assets/glidepathway-logo-icon.png";
 import {
@@ -24,18 +25,39 @@ import { TierBadge } from "@/components/ui/TierGate";
 import { useAuth } from "@/hooks/use-auth";
 import { useTheme } from "@/components/ThemeProvider";
 import { useRecommendations } from "@/hooks/use-finance";
+import { useTier } from "@/hooks/use-tier";
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [portalLoading, setPortalLoading] = useState(false);
+  const { tier, tierLabel, isPlusOrHigher } = useTier();
 
   // Load recommendations to show urgent count badge
   const { data: recsData } = useRecommendations();
   const urgentCount = recsData?.recommendations
     ? recsData.recommendations.filter((r: any) => r.priority === "critical" || r.priority === "high").length
     : 0;
+
+  const openBillingPortal = async () => {
+    if (portalLoading) return;
+    setPortalLoading(true);
+    try {
+      const resp = await fetch("/api/stripe/portal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+      });
+      const data = await resp.json();
+      if (data.url) window.location.href = data.url;
+    } catch {
+      // silently fail — user can go to /pricing instead
+    } finally {
+      setPortalLoading(false);
+    }
+  };
 
   useEffect(() => {
     setMoreOpen(false);
@@ -98,7 +120,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
               <p className="text-xs font-semibold text-foreground leading-none">
                 {user?.firstName ? `${user.firstName} ${user.lastName || ""}` : "User"}
               </p>
-              <p className="text-[10px] text-muted-foreground mt-1 leading-none">Pro Member</p>
+              <p className={`text-[10px] mt-1 leading-none font-medium ${
+                tier === "pro" ? "text-orange-500" : tier === "plus" ? "text-primary" : "text-muted-foreground"
+              }`}>{tierLabel} Plan</p>
             </Link>
             <Link href="/profile" className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary border border-primary/20 hover:bg-primary/20 transition-colors">
               <UserCircle size={20} />
@@ -122,12 +146,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
             {navItems.map((item) => {
               const isActive = location === item.href;
               return (
-                <Link 
-                  key={item.name} 
+                <Link
+                  key={item.name}
                   href={item.href}
                   className={`flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all duration-200 font-medium text-sm ${
-                    isActive 
-                      ? "bg-primary/10 text-primary" 
+                    isActive
+                      ? "bg-primary/10 text-primary"
                       : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                   }`}
                 >
@@ -142,6 +166,20 @@ export function AppLayout({ children }: { children: ReactNode }) {
               );
             })}
           </nav>
+
+          {/* Manage Subscription — only visible for paying subscribers */}
+          {isPlusOrHigher && (
+            <div className="px-4 pb-6">
+              <button
+                onClick={openBillingPortal}
+                disabled={portalLoading}
+                className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-all disabled:opacity-50"
+              >
+                <Settings2 size={18} className="opacity-70" />
+                <span className="flex-1 text-left">{portalLoading ? "Loading…" : "Manage Subscription"}</span>
+              </button>
+            </div>
+          )}
         </aside>
 
         {/* Main Content */}

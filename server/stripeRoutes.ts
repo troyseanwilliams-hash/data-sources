@@ -4,6 +4,13 @@
  * The webhook route lives in server/index.ts because it must be registered
  * BEFORE express.json() so it can receive the raw body for signature
  * verification.
+ *
+ * Price IDs are resolved from environment variables (set after running
+ * scripts/seed-stripe-products.ts):
+ *   STRIPE_PRICE_PLUS_MONTHLY
+ *   STRIPE_PRICE_PLUS_ANNUAL
+ *   STRIPE_PRICE_PRO_MONTHLY
+ *   STRIPE_PRICE_PRO_ANNUAL
  */
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
@@ -23,42 +30,38 @@ const CheckoutBodySchema = z
   .strict();
 
 /**
- * Resolves a server-trusted Stripe price ID from a (tier, interval) pair by
- * looking it up in the synced Stripe schema. Refuses anything not tied to a
- * recognized tier in product metadata. This prevents clients from submitting
- * arbitrary price IDs (price tampering).
+ * Resolves a server-trusted Stripe price ID from environment variables.
+ * Prices are seeded with scripts/seed-stripe-products.ts and their IDs
+ * stored as env vars. This prevents clients from submitting arbitrary price IDs.
  */
-async function resolvePriceIdFromTier(
-  tier: AllowedTier,
-  interval: Interval,
-): Promise<string | null> {
-  const result = await pool.query(
-    `SELECT pr.id
-       FROM stripe.prices pr
-       JOIN stripe.products p ON p.id = pr.product
-      WHERE p.active = true
-        AND pr.active = true
-        AND p.metadata->>'tier' = $1
-        AND pr.recurring->>'interval' = $2
-      ORDER BY pr.created DESC NULLS LAST
-      LIMIT 1`,
-    [tier, interval],
-  );
-  return result.rows[0]?.id ?? null;
+function resolvePriceIdFromTier(tier: AllowedTier, interval: Interval): string | null {
+  const map: Record<AllowedTier, Record<Interval, string | undefined>> = {
+    plus: {
+      month: process.env.STRIPE_PRICE_PLUS_MONTHLY,
+      year:  process.env.STRIPE_PRICE_PLUS_ANNUAL,
+    },
+    pro: {
+      month: process.env.STRIPE_PRICE_PRO_MONTHLY,
+      year:  process.env.STRIPE_PRICE_PRO_ANNUAL,
+    },
+  };
+  return map[tier]?.[interval] ?? null;
 }
 
 /**
  * Returns a trusted base URL (scheme + host) for Stripe success/cancel/return
- * links. Prefers REPLIT_DOMAINS (configured by the platform) over the request
- * Host header, which is attacker-controllable through ingress.
+ * links. Prefers APP_DOMAIN or REPLIT_DOMAINS (platform-configured) over the
+ * request Host header, which is attacker-controllable through ingress.
  */
 function getTrustedBaseUrl(req: Request): string {
-  const configured = process.env.REPLIT_DOMAINS?.split(",")[0]?.trim();
+  // Support both deployment environments
+  const configured =
+    process.env.APP_DOMAIN?.trim() ||
+    process.env.REPLIT_DOMAINS?.split(",")[0]?.trim();
   if (configured) return `https://${configured}`;
-  // Production must always have a trusted origin configured — never fall back
-  // to the attacker-controllable Host header in deployed environments.
+  // Production must always have a trusted origin configured.
   if (process.env.NODE_ENV === "production") {
-    throw new Error("REPLIT_DOMAINS is not configured; cannot build trusted base URL.");
+    throw new Error("APP_DOMAIN or REPLIT_DOMAINS is not configured; cannot build trusted base URL.");
   }
   const host = req.get("host") ?? "localhost:5000";
   const proto = (req.get("x-forwarded-proto") as string)?.split(",")[0] || req.protocol;
@@ -66,86 +69,94 @@ function getTrustedBaseUrl(req: Request): string {
 }
 
 export function registerStripeRoutes(app: Express) {
-  // ── List products + prices from synced Stripe schema ─────────────────────
+  // ── List products + prices directly from the Stripe API ──────────────────
   app.get("/api/stripe/products", async (_req: Request, res: Response) => {
     try {
-      // Use the most recently created product per tier to avoid stale records
-      // from a previous Stripe account remaining in the synced schema.
-      const rows = await pool.query(`
-        WITH latest_per_tier AS (
-          SELECT DISTINCT ON (metadata->>'tier')
-            id, name, description, metadata
-          FROM stripe.products
-          WHERE active = true
-            AND metadata->>'tier' IN ('plus','pro')
-          ORDER BY metadata->>'tier', created DESC NULLS LAST
-        )
-        SELECT
-          p.id          AS product_id,
-          p.name        AS product_name,
-          p.description AS product_description,
-          p.metadata    AS product_metadata,
-          pr.id         AS price_id,
-          pr.unit_amount,
-          pr.currency,
-          pr.recurring,
-          pr.metadata   AS price_metadata
-        FROM latest_per_tier p
-        LEFT JOIN stripe.prices pr
-               ON pr.product = p.id AND pr.active = true
-        ORDER BY p.id, pr.unit_amount
-      `);
-      const productsMap = new Map<string, any>();
-      for (const r of rows.rows) {
-        if (!productsMap.has(r.product_id)) {
-          productsMap.set(r.product_id, {
-            id: r.product_id,
-            name: r.product_name,
-            description: r.product_description,
-            tier: r.product_metadata?.tier ?? null,
-            metadata: r.product_metadata,
-            prices: [],
+      const stripe = await getUncachableStripeClient();
+
+      // Fetch all active products with tier metadata
+      const productsPage = await stripe.products.list({ active: true, limit: 100 });
+      const tierProducts = productsPage.data.filter(
+        (p) => p.metadata?.tier === "plus" || p.metadata?.tier === "pro",
+      );
+
+      const result = await Promise.all(
+        tierProducts.map(async (product) => {
+          const pricesPage = await stripe.prices.list({
+            product: product.id,
+            active: true,
+            limit: 100,
           });
-        }
-        if (r.price_id) {
-          productsMap.get(r.product_id).prices.push({
-            id: r.price_id,
-            unitAmount: r.unit_amount,
-            currency: r.currency,
-            recurring: r.recurring,
-            metadata: r.price_metadata,
-          });
-        }
-      }
-      res.json({ data: Array.from(productsMap.values()) });
+          return {
+            id: product.id,
+            name: product.name,
+            description: product.description,
+            tier: product.metadata?.tier ?? null,
+            metadata: product.metadata,
+            prices: pricesPage.data.map((pr) => ({
+              id: pr.id,
+              unitAmount: pr.unit_amount,
+              currency: pr.currency,
+              recurring: pr.recurring,
+              metadata: pr.metadata,
+            })),
+          };
+        }),
+      );
+
+      res.json({ data: result });
     } catch (e: any) {
       console.error("[stripe/products]", e);
       res.json({ data: [] });
     }
   });
 
-  // ── Current user's active subscription (read from synced schema) ─────────
+  // ── Current user's active subscription from the Stripe API ───────────────
   app.get("/api/stripe/subscription", isAuthenticated, async (req: any, res: Response) => {
     try {
       const user = await authStorage.getUser(req.user.claims.sub);
       if (!user?.stripeCustomerId) return res.json({ subscription: null });
 
-      const result = await pool.query(
-        `SELECT s.id, s.status, s.current_period_end, s.cancel_at_period_end,
-                pr.id AS price_id, pr.unit_amount, pr.currency, pr.recurring,
-                p.id AS product_id, p.name AS product_name,
-                p.metadata->>'tier' AS tier
-           FROM stripe.subscriptions s
-           JOIN stripe.subscription_items si ON si.subscription = s.id
-           JOIN stripe.prices pr ON pr.id = si.price
-           JOIN stripe.products p ON p.id = pr.product
-          WHERE s.customer = $1
-            AND s.status IN ('active','trialing','past_due')
-          ORDER BY s.created DESC NULLS LAST
-          LIMIT 1`,
-        [user.stripeCustomerId],
-      );
-      res.json({ subscription: result.rows[0] || null });
+      const stripe = await getUncachableStripeClient();
+      const subs = await stripe.subscriptions.list({
+        customer: user.stripeCustomerId,
+        status: "active",
+        limit: 1,
+        expand: ["data.items.data.price.product"],
+      });
+
+      // Also check trialing status
+      if (subs.data.length === 0) {
+        const trialing = await stripe.subscriptions.list({
+          customer: user.stripeCustomerId,
+          status: "trialing",
+          limit: 1,
+          expand: ["data.items.data.price.product"],
+        });
+        if (trialing.data.length === 0) return res.json({ subscription: null });
+        subs.data.push(...trialing.data);
+      }
+
+      const sub = subs.data[0];
+      const item = sub.items.data[0];
+      const price = item?.price as any;
+      const product = price?.product as any;
+
+      res.json({
+        subscription: {
+          id: sub.id,
+          status: sub.status,
+          current_period_end: sub.current_period_end,
+          cancel_at_period_end: sub.cancel_at_period_end,
+          price_id: price?.id,
+          unit_amount: price?.unit_amount,
+          currency: price?.currency,
+          recurring: price?.recurring,
+          product_id: product?.id,
+          product_name: product?.name,
+          tier: product?.metadata?.tier ?? null,
+        },
+      });
     } catch (e: any) {
       console.error("[stripe/subscription]", e);
       res.json({ subscription: null });
@@ -165,10 +176,11 @@ export function registerStripeRoutes(app: Express) {
       }
       const { tier, interval } = parsed.data;
 
-      const priceId = await resolvePriceIdFromTier(tier, interval);
+      const priceId = resolvePriceIdFromTier(tier, interval);
       if (!priceId) {
         return res.status(503).json({
-          message: "Pricing isn't ready yet. Please try again in a moment.",
+          message:
+            "Pricing isn't configured yet. Set STRIPE_PRICE_PLUS_MONTHLY, STRIPE_PRICE_PLUS_ANNUAL, STRIPE_PRICE_PRO_MONTHLY, and STRIPE_PRICE_PRO_ANNUAL environment variables after running scripts/seed-stripe-products.ts.",
         });
       }
 
@@ -212,7 +224,7 @@ export function registerStripeRoutes(app: Express) {
     }
   });
 
-  // ── Create Stripe Billing Portal session for managing subscription ───────
+  // ── Create Stripe Billing Portal session for managing subscription ────────
   app.post("/api/stripe/portal", isAuthenticated, async (req: any, res: Response) => {
     try {
       const user = await authStorage.getUser(req.user.claims.sub);

@@ -340,7 +340,8 @@ export async function registerRoutes(
         ADD COLUMN IF NOT EXISTS trial_ends_at          TIMESTAMPTZ,
         ADD COLUMN IF NOT EXISTS trial_used             BOOLEAN DEFAULT FALSE,
         ADD COLUMN IF NOT EXISTS stripe_customer_id     VARCHAR,
-        ADD COLUMN IF NOT EXISTS stripe_subscription_id VARCHAR
+        ADD COLUMN IF NOT EXISTS stripe_subscription_id VARCHAR,
+        ADD COLUMN IF NOT EXISTS stripe_tier            VARCHAR
     `);
   } catch (e) {
     console.warn("[migration] trial/stripe columns:", (e as any).message);
@@ -623,8 +624,8 @@ Be specific — reference actual dollar amounts from the pre-computed results. U
     }
   });
 
-  // ── Goals guidance ──────────────────────────────────────────────────────
-  app.post("/api/goals/guidance", isAuthenticated, async (req: any, res) => {
+  // ── Goals guidance (Plus+) ───────────────────────────────────────────────
+  app.post("/api/goals/guidance", isAuthenticated, requireTier("plus"), async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
       const [assets, debts, subs, intake, portfolios] = await Promise.all([
