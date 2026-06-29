@@ -69,7 +69,17 @@ export function registerStripeRoutes(app: Express) {
   // ── List products + prices from synced Stripe schema ─────────────────────
   app.get("/api/stripe/products", async (_req: Request, res: Response) => {
     try {
+      // Use the most recently created product per tier to avoid stale records
+      // from a previous Stripe account remaining in the synced schema.
       const rows = await pool.query(`
+        WITH latest_per_tier AS (
+          SELECT DISTINCT ON (metadata->>'tier')
+            id, name, description, metadata
+          FROM stripe.products
+          WHERE active = true
+            AND metadata->>'tier' IN ('plus','pro')
+          ORDER BY metadata->>'tier', created DESC NULLS LAST
+        )
         SELECT
           p.id          AS product_id,
           p.name        AS product_name,
@@ -80,10 +90,9 @@ export function registerStripeRoutes(app: Express) {
           pr.currency,
           pr.recurring,
           pr.metadata   AS price_metadata
-        FROM stripe.products p
+        FROM latest_per_tier p
         LEFT JOIN stripe.prices pr
                ON pr.product = p.id AND pr.active = true
-        WHERE p.active = true
         ORDER BY p.id, pr.unit_amount
       `);
       const productsMap = new Map<string, any>();
