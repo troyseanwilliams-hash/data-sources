@@ -6,9 +6,14 @@ import { Sun, Moon, Eye, EyeOff, Loader2 } from "lucide-react";
 import logoIcon from "@assets/glidepathway-logo-icon.png";
 
 export default function Login() {
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const { theme, toggleTheme } = useTheme();
+
+  // Preserve plan intent through login (e.g. ?plan=plus&interval=month from pricing page)
+  const searchParams = new URLSearchParams(window.location.search);
+  const planIntent = searchParams.get("plan");
+  const intervalIntent = searchParams.get("interval") || "month";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -37,7 +42,11 @@ export default function Login() {
       }
 
       await queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
-      setLocation("/");
+      if (planIntent && (planIntent === "plus" || planIntent === "pro")) {
+        setLocation(`/pricing?plan=${planIntent}&interval=${intervalIntent}`);
+      } else {
+        setLocation("/");
+      }
     } catch {
       setError("Something went wrong. Please try again.");
       setLoading(false);

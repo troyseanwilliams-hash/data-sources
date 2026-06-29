@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link } from "wouter";
 import {
   Check, Crown, Sparkles, ArrowLeft, Zap, Shield,
@@ -216,29 +216,27 @@ function UpgradeCTA({ tierId, currentTier, label, className, trialUsed, annual }
 
   return (
     <div className="space-y-2">
+      {/* Primary CTA always goes to Stripe checkout */}
+      <button
+        onClick={handleUpgrade}
+        disabled={loading}
+        className={`w-full py-3 rounded-xl font-semibold text-sm transition-all hover:-translate-y-0.5 hover:shadow-md disabled:opacity-60 flex items-center justify-center gap-2 ${className}`}
+        data-testid={`button-upgrade-${tierId}`}
+      >
+        {loading ? "Redirecting to Stripe…" : done ? "✓ Plan Updated!" : isDowngrade ? `Switch to ${tierId.charAt(0).toUpperCase() + tierId.slice(1)}` : label}
+        {!loading && !done && !isDowngrade && <ArrowRight size={14} />}
+      </button>
+      {/* Trial as subtle secondary option below the main button */}
       {canTrial && !isDowngrade && (
         <button
           onClick={handleTrial}
           disabled={trialLoading}
-          className={`w-full py-3 rounded-xl font-semibold text-sm transition-all hover:-translate-y-0.5 hover:shadow-lg disabled:opacity-60 flex items-center justify-center gap-2 ${className}`}
+          className="w-full py-2 rounded-xl font-semibold text-xs transition-all hover:bg-muted disabled:opacity-60 flex items-center justify-center gap-1.5 text-muted-foreground hover:text-foreground border border-border/60"
           data-testid={`button-trial-${tierId}`}
         >
-          <Clock size={15} />
-          {trialLoading ? "Starting…" : "Start 7-Day Free Trial"}
+          <Clock size={12} />
+          {trialLoading ? "Starting…" : "Or try free for 7 days — no card needed"}
         </button>
-      )}
-      <button
-        onClick={handleUpgrade}
-        disabled={loading}
-        className={`w-full py-2.5 rounded-xl font-semibold text-sm transition-all hover:-translate-y-0.5 hover:shadow-md disabled:opacity-60 flex items-center justify-center gap-2
-          ${canTrial && !isDowngrade ? "border border-border bg-background text-foreground hover:bg-muted" : className}`}
-        data-testid={`button-upgrade-${tierId}`}
-      >
-        {loading ? "Updating…" : done ? "✓ Plan Updated!" : isDowngrade ? `Switch to ${tierId.charAt(0).toUpperCase() + tierId.slice(1)}` : label}
-        {!loading && !done && !isDowngrade && <ArrowRight size={14} />}
-      </button>
-      {canTrial && !isDowngrade && (
-        <p className="text-[10px] text-muted-foreground text-center">No credit card required for trial</p>
       )}
     </div>
   );
@@ -350,26 +348,52 @@ export default function Pricing() {
   const { theme, toggleTheme } = useTheme();
   const { tier: currentTier, tierLabel, trialUsed } = useTier();
   const [annual, setAnnual] = useState(false);
+  const [checkoutTriggering, setCheckoutTriggering] = useState(false);
   const queryClient = useQueryClient();
+
+  // Auto-trigger checkout when returning from login/register with plan intent in URL
+  const urlSearchParams = new URLSearchParams(window.location.search);
+  const planFromUrl = urlSearchParams.get("plan");
+  const intervalFromUrl = urlSearchParams.get("interval") || "month";
+
+  const startStripeCheckout = async (tierId: string, interval?: string) => {
+    if (tierId !== "plus" && tierId !== "pro") return;
+    setCheckoutTriggering(true);
+    try {
+      const resp = await fetch("/api/stripe/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ tier: tierId, interval: interval ?? (annual ? "year" : "month") }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.url) {
+        alert(data.message || "Could not start checkout.");
+        return;
+      }
+      window.location.href = data.url;
+    } finally {
+      setCheckoutTriggering(false);
+    }
+  };
+
+  // Fire checkout automatically if redirected back from login/register with a plan intent.
+  // Use a ref so it only fires once even across re-renders.
+  const autoFiredRef = useRef(false);
+  useEffect(() => {
+    if (
+      isAuthenticated &&
+      planFromUrl && (planFromUrl === "plus" || planFromUrl === "pro") &&
+      !autoFiredRef.current
+    ) {
+      autoFiredRef.current = true;
+      window.history.replaceState({}, "", "/pricing");
+      startStripeCheckout(planFromUrl, intervalFromUrl);
+    }
+  }, [isAuthenticated, planFromUrl]);
 
   const TIERS = makeTiers(annual);
   const nextTier = currentTier === "free" ? TIERS[1] : currentTier === "plus" ? TIERS[2] : null;
-
-  const startStripeCheckout = async (tierId: string) => {
-    if (tierId !== "plus" && tierId !== "pro") return;
-    const resp = await fetch("/api/stripe/checkout", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ tier: tierId, interval: annual ? "year" : "month" }),
-    });
-    const data = await resp.json();
-    if (!resp.ok || !data.url) {
-      alert(data.message || "Could not start checkout.");
-      return;
-    }
-    window.location.href = data.url;
-  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -509,7 +533,12 @@ export default function Pricing() {
                   {isAuthenticated
                     ? <UpgradeCTA tierId={t.id} currentTier={currentTier} label={`Upgrade to ${t.name}`} className={t.buttonClass} trialUsed={trialUsed} annual={annual} />
                     : (
-                      <a href="/api/login" className="block">
+                      <a
+                        href={t.id === "free"
+                          ? "/register"
+                          : `/login?plan=${t.id}&interval=${annual ? "year" : "month"}`}
+                        className="block"
+                      >
                         <button className={`w-full py-3 rounded-xl font-semibold text-sm transition-all hover:-translate-y-0.5 hover:shadow-md flex items-center justify-center gap-2 ${t.buttonClass}`} data-testid={`button-login-${t.id}`}>
                           {t.id === "free" ? "Get Started Free" : `Upgrade to ${t.name}`}
                           <ArrowRight size={14} />

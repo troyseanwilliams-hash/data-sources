@@ -10,6 +10,11 @@ export default function Register() {
   const queryClient = useQueryClient();
   const { theme, toggleTheme } = useTheme();
 
+  // Preserve plan intent through registration
+  const searchParams = new URLSearchParams(window.location.search);
+  const planIntent = searchParams.get("plan");
+  const intervalIntent = searchParams.get("interval") || "month";
+
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -50,7 +55,11 @@ export default function Register() {
       }
 
       await queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
-      setLocation("/");
+      if (planIntent && (planIntent === "plus" || planIntent === "pro")) {
+        setLocation(`/pricing?plan=${planIntent}&interval=${intervalIntent}`);
+      } else {
+        setLocation("/");
+      }
     } catch {
       setError("Something went wrong. Please try again.");
       setLoading(false);
