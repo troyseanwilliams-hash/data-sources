@@ -45,3 +45,11 @@ integrations = ["javascript_openai_ai_integrations:2.0.0", "github:1.0.0", "stri
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 20000
+
+[userenv]
+
+[userenv.shared]
+STRIPE_PRICE_PLUS_MONTHLY = "price_1TnT1w1ARK7XoheNnhR8fm1P"
+STRIPE_PRICE_PLUS_ANNUAL = "price_1TnT1w1ARK7XoheNNta9ygbD"
+STRIPE_PRICE_PRO_MONTHLY = "price_1TnT1x1ARK7XoheNCA7TSgRm"
+STRIPE_PRICE_PRO_ANNUAL = "price_1TnT1x1ARK7XoheNX2O7QwlE"
