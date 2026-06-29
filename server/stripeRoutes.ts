@@ -228,15 +228,29 @@ export function registerStripeRoutes(app: Express) {
   app.post("/api/stripe/portal", isAuthenticated, async (req: any, res: Response) => {
     try {
       const user = await authStorage.getUser(req.user.claims.sub);
-      if (!user?.stripeCustomerId) {
-        return res.status(400).json({ message: "No Stripe customer for this user." });
-      }
+      if (!user) return res.status(401).json({ message: "Unauthorized" });
 
       const stripe = await getUncachableStripeClient();
+
+      // Auto-create a Stripe customer if one doesn't exist yet
+      let customerId = (user as any).stripeCustomerId as string | null;
+      if (!customerId) {
+        const customer = await stripe.customers.create({
+          email: user.email ?? undefined,
+          name: [user.firstName, user.lastName].filter(Boolean).join(" ") || undefined,
+          metadata: { userId: user.id },
+        });
+        customerId = customer.id;
+        await pool.query(
+          `UPDATE users SET stripe_customer_id = $1, updated_at = NOW() WHERE id = $2`,
+          [customerId, user.id],
+        );
+      }
+
       const baseUrl = getTrustedBaseUrl(req);
 
       const session = await stripe.billingPortal.sessions.create({
-        customer: user.stripeCustomerId,
+        customer: customerId,
         return_url: `${baseUrl}/pricing`,
       });
       res.json({ url: session.url });
