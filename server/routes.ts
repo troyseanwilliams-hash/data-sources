@@ -843,8 +843,8 @@ Respond ONLY with a JSON array of exactly 4 strings. Each string: 2-3 sentences,
       const portfolioId = Number(req.params.id);
       const portfolio = await verifyPortfolioOwnership(req.user.claims.sub, portfolioId);
       if (!portfolio) return res.status(404).json({ message: "Portfolio not found" });
-      const input = api.portfolios.addHolding.input.parse(req.body);
-      const holding = await storage.addHolding(portfolioId, input);
+      const input = api.portfolios.addHolding.input.omit({ portfolioId: true }).parse(req.body);
+      const holding = await storage.addHolding({ ...input, portfolioId });
       const price = await getStockPrice(input.symbol);
       if (price !== null) await storage.updateHoldingPrice(holding.id, price.toFixed(2));
       const updated = await storage.getHoldingById(holding.id);

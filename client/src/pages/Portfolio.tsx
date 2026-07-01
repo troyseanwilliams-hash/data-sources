@@ -246,8 +246,13 @@ function PortfolioCard({
     setEditingId(null);
   };
 
+  const isValidEditing =
+    editSymbol.trim().length > 0 &&
+    editShares !== "" && Number(editShares) > 0 &&
+    editCostBasis !== "" && Number(editCostBasis) >= 0;
+
   const saveEditing = () => {
-    if (!editSymbol.trim() || !editShares || !editCostBasis) return;
+    if (!editSymbol.trim() || !editShares || Number(editShares) <= 0 || editCostBasis === "" || Number(editCostBasis) < 0) return;
     updateHolding.mutate(
       { id: editingId!, symbol: editSymbol.trim().toUpperCase(), shares: editShares, costBasis: editCostBasis },
       {
@@ -317,16 +322,29 @@ function PortfolioCard({
   });
   const dailyReturnPct = prevTotalValue > 0 ? (dailyReturn / prevTotalValue) * 100 : 0;
 
+  const isValidAddHolding =
+    symbol.trim().length > 0 &&
+    shares !== "" && Number(shares) > 0 &&
+    costBasis !== "" && Number(costBasis) >= 0;
+
   const handleAddHolding = () => {
-    if (!symbol.trim() || !shares || !costBasis) return;
+    if (!isValidAddHolding) return;
     addHolding.mutate(
       { portfolioId: portfolio.id, symbol: symbol.toUpperCase(), shares, costBasis },
       {
-        onSuccess: () => {
+        onSuccess: (data: any) => {
+          const addedSymbol = symbol.toUpperCase();
           setSymbol("");
           setShares("");
           setCostBasis("");
-          toast({ title: `Added ${symbol.toUpperCase()}` });
+          if (data && Number(data.currentPrice) === 0) {
+            toast({
+              title: `Added ${addedSymbol}`,
+              description: "Couldn't find a live price for this symbol — double-check the ticker. You can refresh prices later.",
+            });
+          } else {
+            toast({ title: `Added ${addedSymbol}` });
+          }
         },
         onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
       }
@@ -435,6 +453,8 @@ function PortfolioCard({
             placeholder="Symbol (AAPL)"
             value={symbol}
             onChange={(e) => setSymbol(e.target.value.toUpperCase())}
+            onKeyDown={(e) => e.key === "Enter" && handleAddHolding()}
+            maxLength={10}
             className="p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm font-mono"
             data-testid={`input-symbol-${portfolio.id}`}
           />
@@ -443,6 +463,9 @@ function PortfolioCard({
             placeholder="Shares"
             value={shares}
             onChange={(e) => setShares(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleAddHolding()}
+            min="0"
+            step="any"
             className="p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm"
             data-testid={`input-shares-${portfolio.id}`}
           />
@@ -451,12 +474,15 @@ function PortfolioCard({
             placeholder="Cost/share"
             value={costBasis}
             onChange={(e) => setCostBasis(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleAddHolding()}
+            min="0"
+            step="0.01"
             className="p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm"
             data-testid={`input-cost-basis-${portfolio.id}`}
           />
           <button
             onClick={handleAddHolding}
-            disabled={addHolding.isPending || !symbol || !shares || !costBasis || atHoldingsLimit}
+            disabled={addHolding.isPending || !isValidAddHolding || atHoldingsLimit}
             className="px-4 py-2 bg-primary text-primary-foreground rounded-lg font-semibold text-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
             data-testid={`button-add-holding-${portfolio.id}`}
           >
@@ -524,6 +550,7 @@ function PortfolioCard({
                             <input
                               type="number"
                               step="any"
+                              min="0"
                               value={editShares}
                               onChange={(e) => setEditShares(e.target.value)}
                               className="w-24 px-1.5 py-1 rounded border border-border bg-background text-right text-sm"
@@ -534,6 +561,7 @@ function PortfolioCard({
                             <input
                               type="number"
                               step="0.01"
+                              min="0"
                               value={editCostBasis}
                               onChange={(e) => setEditCostBasis(e.target.value)}
                               className="w-24 px-1.5 py-1 rounded border border-border bg-background text-right text-sm"
@@ -549,8 +577,8 @@ function PortfolioCard({
                             <div className="flex items-center justify-end gap-1">
                               <button
                                 onClick={saveEditing}
-                                disabled={updateHolding.isPending}
-                                className="p-1 text-emerald-500 hover:text-emerald-400 transition-colors"
+                                disabled={updateHolding.isPending || !isValidEditing}
+                                className="p-1 text-emerald-500 hover:text-emerald-400 transition-colors disabled:opacity-40"
                                 data-testid={`button-save-holding-${h.id}`}
                               >
                                 <Check size={14} />
@@ -573,6 +601,7 @@ function PortfolioCard({
                                 <input
                                   type="number"
                                   step="any"
+                                  min="0"
                                   value={editShares}
                                   onChange={(e) => setEditShares(e.target.value)}
                                   className="w-full px-2 py-1.5 rounded border border-border bg-background text-sm"
@@ -584,6 +613,7 @@ function PortfolioCard({
                                 <input
                                   type="number"
                                   step="0.01"
+                                  min="0"
                                   value={editCostBasis}
                                   onChange={(e) => setEditCostBasis(e.target.value)}
                                   className="w-full px-2 py-1.5 rounded border border-border bg-background text-sm"
