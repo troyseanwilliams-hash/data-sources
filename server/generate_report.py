@@ -236,7 +236,9 @@ def generate_report(data: dict) -> bytes:
         for h in (p.get("holdings") or []):
             portfolio_value += float(h.get("shares") or 0) * float(h.get("currentPrice") or 0)
 
-    net_worth = total_assets + ret_savings + portfolio_value - total_debts
+    # Cash buffer is a liquid asset, so it counts toward net worth (as well as the
+    # withdrawable nest egg below).
+    net_worth = total_assets + ret_savings + portfolio_value + cash_buffer - total_debts
 
     # Withdrawal applies to liquid capital only: nest egg + cash buffer (home/physical assets excluded)
     projected_nest = project_nest_egg(ret_savings + portfolio_value, annual_ret, years_left, monthly_contrib)
@@ -253,7 +255,21 @@ def generate_report(data: dict) -> bytes:
     income_cover  = min(100, (total_ret_income / inflated_exp * 100)) if inflated_exp > 0 else 0
     target_nest   = inflated_exp * 12 * 25 + legacy_goal
     nest_score    = min(100, total_liquid / target_nest * 100) if target_nest > 0 else 0
-    readiness     = round(income_cover * 0.5 + nest_score * 0.5)
+
+    # Readiness formula mirrors Dashboard.tsx exactly (4 weighted factors) so the
+    # PDF report and the live web dashboard always show the same percentage.
+    household_income = float(intake.get("monthlyIncome") or 0) + float(intake.get("spouseMonthlyIncome") or 0)
+    if household_income > 0:
+        savings_rate_score = min(100, (monthly_contrib / household_income) * 100)
+    else:
+        savings_rate_score = 100 if monthly_contrib > 0 else 0
+    time_horizon_score = min(100, (years_left / 30) * 100)
+    readiness = round(
+        income_cover * 0.4 +
+        nest_score * 0.3 +
+        savings_rate_score * 0.15 +
+        time_horizon_score * 0.15
+    )
 
     # ── Build story ───────────────────────────────────────────────────────────
     buf = io.BytesIO()
@@ -363,9 +379,13 @@ def generate_report(data: dict) -> bytes:
 
     story.append(score_bar(f"Overall Readiness Score", readiness, styles))
     story.append(Spacer(1, 4))
-    story.append(score_bar("Income Coverage", income_cover, styles))
+    story.append(score_bar("Income Coverage (40%)", income_cover, styles))
     story.append(Spacer(1, 4))
-    story.append(score_bar("Nest Egg Progress", nest_score, styles))
+    story.append(score_bar("Nest Egg Progress (30%)", nest_score, styles))
+    story.append(Spacer(1, 4))
+    story.append(score_bar("Savings Rate (15%)", savings_rate_score, styles))
+    story.append(Spacer(1, 4))
+    story.append(score_bar("Time Horizon (15%)", time_horizon_score, styles))
     story.append(Spacer(1, 8))
 
     readiness_label = "Excellent" if readiness >= 85 else "On Track" if readiness >= 65 else "Needs Attention" if readiness >= 45 else "At Risk"

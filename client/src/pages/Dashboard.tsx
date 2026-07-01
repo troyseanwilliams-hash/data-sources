@@ -85,15 +85,18 @@ export default function Dashboard() {
   const totalAssets = assets.reduce((sum, a) => sum + Number(a.value), 0) + Number(intake?.primaryHomeValue || 0);
   const totalDebts = debts.reduce((sum, d) => sum + Number(d.amount), 0);
   const totalSubs = subscriptions.reduce((sum, s) => sum + Number(s.amount), 0);
-  
-  const netWorth = totalAssets + retirementSavings + portfolioValue - totalDebts;
+
+  // Retirement Cash Buffer — a liquid asset, so it counts toward net worth just like
+  // any other cash/investment holding (in addition to being part of the nest egg below).
+  const monthlySavings = Number(intake?.monthlySavingsRate || 0);
+
+  const netWorth = totalAssets + retirementSavings + portfolioValue + monthlySavings - totalDebts;
 
   const currentAge = intake?.age || 30;
   const targetAge = intake?.targetRetirementAge || 65;
   const yearsToRetire = Math.max(0, targetAge - currentAge);
 
   const annualReturn = Number(intake?.expectedAnnualReturn || 7) / 100;
-  const monthlySavings = Number(intake?.monthlySavingsRate || 0);
   const monthlyRetirementContribution = Number(intake?.monthlyRetirementContribution || 0);
   const monthlyExpenses = Number(intake?.monthlyExpenses || 0);
   const monthlyRetirementExpenses = Number(intake?.monthlyRetirementExpenses || 0) || monthlyExpenses;

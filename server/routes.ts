@@ -114,12 +114,18 @@ async function buildStructuredRecommendations(
   const adjustedExpenses = inflatedExpenses + healthcareAtRetirement;
   const ssAtRetirement = targetAge >= ssStartAge ? ssAmount : 0;
 
-  const totalWithdrawable = totalAssets + currentSavings + portfolioValue;
+  // Retirement Cash Buffer — liquid lump sum, part of the withdrawable nest egg
+  // (same treatment as Dashboard.tsx's totalCapitalAtRetirement/taxableBase).
+  const cashBuffer = Number(intake?.monthlySavingsRate || 0);
+
+  const totalCapitalAtRetirement = projectedNestEgg + cashBuffer;
+
+  const totalWithdrawable = totalAssets + currentSavings + portfolioValue + cashBuffer;
   const preTaxBase = currentSavings + portfolioValue + (portfolioBreakdown["pre-tax"] || 0);
   const preTaxFraction = totalWithdrawable > 0 ? Math.min(preTaxBase / totalWithdrawable, 1) : 1;
   const rothFraction = totalWithdrawable > 0 ? (portfolioBreakdown["roth"] || 0) / totalWithdrawable : 0;
-  const taxableFraction = totalWithdrawable > 0 ? (portfolioBreakdown["taxable"] || 0) / totalWithdrawable : 0;
-  const monthlyGross = (projectedNestEgg * withdrawalRate) / 12;
+  const taxableFraction = totalWithdrawable > 0 ? ((portfolioBreakdown["taxable"] || 0) + cashBuffer) / totalWithdrawable : 0;
+  const monthlyGross = (totalCapitalAtRetirement * withdrawalRate) / 12;
   const monthlyWithdrawal = monthlyGross * preTaxFraction * (1 - effectiveTaxRate)
     + monthlyGross * taxableFraction * (1 - effectiveTaxRate * 0.5)
     + monthlyGross * rothFraction;
@@ -293,7 +299,7 @@ async function buildStructuredRecommendations(
 
   // ── REC 8: Legacy Goal Funding ───────────────────────────────────────────
   if (legacyGoal > 0) {
-    const projectedEstateSurplus = projectedNestEgg - (adjustedExpenses * 12 * 25);
+    const projectedEstateSurplus = totalCapitalAtRetirement - (adjustedExpenses * 12 * 25);
     const legacyFunded = projectedEstateSurplus >= legacyGoal;
     if (!legacyFunded) {
       const legacyShortfall = legacyGoal - Math.max(0, projectedEstateSurplus);
@@ -547,11 +553,16 @@ export async function registerRoutes(
       const adjustedExpenses = inflatedExpenses + healthcareAtRetirement;
       const ssAtRetirement = targetAge >= ssStartAge ? ssAmount : 0;
 
-      const totalWithdrawable = currentSavings + portfolioValue;
+      // Retirement Cash Buffer — part of the withdrawable nest egg (mirrors Dashboard.tsx)
+      const cashBuffer = Number(intake?.monthlySavingsRate || 0);
+
+      const totalCapitalAtRetirement = projectedNestEgg + cashBuffer;
+
+      const totalWithdrawable = currentSavings + portfolioValue + cashBuffer;
       const preTaxFrac = totalWithdrawable > 0 ? (currentSavings + (portfolioBreakdown["pre-tax"] || 0)) / totalWithdrawable : 1;
       const rothFrac = totalWithdrawable > 0 ? (portfolioBreakdown["roth"] || 0) / totalWithdrawable : 0;
-      const taxableFrac = totalWithdrawable > 0 ? (portfolioBreakdown["taxable"] || 0) / totalWithdrawable : 0;
-      const monthlyGross = (projectedNestEgg * withdrawalRate) / 12;
+      const taxableFrac = totalWithdrawable > 0 ? ((portfolioBreakdown["taxable"] || 0) + cashBuffer) / totalWithdrawable : 0;
+      const monthlyGross = (totalCapitalAtRetirement * withdrawalRate) / 12;
       const monthlyWithdrawal = monthlyGross * preTaxFrac * (1 - effectiveTaxRate)
         + monthlyGross * taxableFrac * (1 - effectiveTaxRate * 0.5)
         + monthlyGross * rothFrac;
@@ -567,7 +578,7 @@ export async function registerRoutes(
 IMPORTANT: The retirement calculator has already projected the following numbers — your narrative MUST be consistent with these pre-computed values. Do NOT re-derive or contradict them.
 
 ## Pre-Computed Calculator Results (use these exact numbers)
-- Projected Nest Egg at Retirement: $${Math.round(projectedNestEgg).toLocaleString()}
+- Projected Nest Egg at Retirement (investments + cash buffer): $${Math.round(totalCapitalAtRetirement).toLocaleString()}
 - Projected Monthly After-Tax Withdrawal: $${Math.round(monthlyWithdrawal).toLocaleString()}/mo
 - Social Security at Retirement Start: $${Math.round(ssAtRetirement).toLocaleString()}/mo
 - Total Monthly Retirement Income: $${Math.round(totalRetirementIncome).toLocaleString()}/mo
@@ -648,7 +659,9 @@ Be specific — reference actual dollar amounts from the pre-computed results. U
 
       const totalAssets = assets.reduce((sum, a) => sum + Number(a.value || 0), 0);
       const totalDebts = debts.reduce((sum, d) => sum + Number(d.amount || 0), 0);
-      const netWorth = totalAssets + Number(intake?.primaryHomeValue || 0) + Number(intake?.currentRetirementSavings || 0) + portfolioValue - totalDebts;
+      // Retirement Cash Buffer — a liquid asset, counted in both net worth and the withdrawable nest egg (mirrors Dashboard.tsx)
+      const cashBuffer = Number(intake?.monthlySavingsRate || 0);
+      const netWorth = totalAssets + Number(intake?.primaryHomeValue || 0) + Number(intake?.currentRetirementSavings || 0) + portfolioValue + cashBuffer - totalDebts;
       const monthlyExpenses = Number(intake?.monthlyExpenses || 0);
       const withdrawalRate = Number(intake?.withdrawalRate || 4) / 100;
       const annualReturn = Number(intake?.expectedAnnualReturn || 7) / 100;
@@ -660,7 +673,8 @@ Be specific — reference actual dollar amounts from the pre-computed results. U
         annualReturn,
         yearsToRetire,
       });
-      const monthlyWithdrawal = (projectedNestEgg * withdrawalRate) / 12;
+      const totalCapitalAtRetirement = projectedNestEgg + cashBuffer;
+      const monthlyWithdrawal = (totalCapitalAtRetirement * withdrawalRate) / 12;
       const ssAmount = Number(intake?.socialSecurityAmount || 0);
       const totalMonthlyIncome = monthlyWithdrawal + ssAmount;
       const readinessScore = monthlyExpenses > 0 ? Math.min(100, Math.round((totalMonthlyIncome / monthlyExpenses) * 100)) : 50;
@@ -670,7 +684,7 @@ Be specific — reference actual dollar amounts from the pre-computed results. U
 Client Profile:
 - Age: ${intake?.age || "Unknown"}, Spouse: ${intake?.spouseAge || "N/A"} | Target Retirement: ${intake?.targetRetirementAge || 65}
 - Primary Goal: ${intake?.primaryGoal || "Not set"} | Risk: ${intake?.riskTolerance || "Medium"} | Lifestyle: ${intake?.retirementLifestyle || "comfortable"}
-- Projected Nest Egg: $${Math.round(projectedNestEgg).toLocaleString()} | Monthly Retirement Income: $${Math.round(totalMonthlyIncome).toLocaleString()}
+- Projected Nest Egg (investments + cash buffer): $${Math.round(totalCapitalAtRetirement).toLocaleString()} | Monthly Retirement Income: $${Math.round(totalMonthlyIncome).toLocaleString()}
 - Readiness Score: ${readinessScore}% | Withdrawal Rate: ${(withdrawalRate * 100).toFixed(1)}%
 - Net Worth: $${Math.round(netWorth).toLocaleString()} | Portfolio: Pre-Tax $${Math.round(portfolioBreakdown["pre-tax"] || 0).toLocaleString()}, Roth $${Math.round(portfolioBreakdown["roth"] || 0).toLocaleString()}
 - Monthly Expenses: $${monthlyExpenses.toLocaleString()} | Healthcare (pre-Medicare): $${Number(intake?.estimatedHealthcareCost || 0).toLocaleString()}/mo

@@ -150,9 +150,12 @@ export function WithdrawalPlannerPanel({
     for (let y = 0; y < yearsToRetire; y++) b = b * (1 + annualReturn) + (monthlyContrib * 12) / 3;
     return Math.max(0, b);
   };
+  // Retirement Cash Buffer — liquid cash reserve, taxable-equivalent (same treatment as
+  // Dashboard.tsx's taxableBase / MonteCarloPanel & WhatIfPanel's startBalance)
+  const cashBuffer = Number(intake?.monthlySavingsRate || 0);
   const preTaxAtRetire  = project(retirementSavings + portfolioValuePreTax);
   const rothAtRetire    = project(portfolioValueRoth);
-  const taxableAtRetire = project(portfolioValueTaxable);
+  const taxableAtRetire = project(portfolioValueTaxable + cashBuffer);
   const totalAtRetire   = preTaxAtRetire + rothAtRetire + taxableAtRetire;
 
   const hasTaxable = taxableAtRetire > 0;
@@ -273,7 +276,7 @@ export function WithdrawalPlannerPanel({
             {[
               { label: "Pre-Tax", sub: "401k / IRA / retirement savings", value: preTaxAtRetire, color: "bg-red-500", textColor: "text-red-500", pctOf: totalAtRetire },
               { label: "Roth", sub: "Tax-free growth & withdrawals", value: rothAtRetire, color: "bg-emerald-500", textColor: "text-emerald-500", pctOf: totalAtRetire },
-              { label: "Taxable", sub: "Brokerage / investment accounts", value: taxableAtRetire, color: "bg-indigo-500", textColor: "text-indigo-500", pctOf: totalAtRetire },
+              { label: "Taxable", sub: "Brokerage / investment accounts + cash buffer", value: taxableAtRetire, color: "bg-indigo-500", textColor: "text-indigo-500", pctOf: totalAtRetire },
             ].map(({ label, sub, value, color, textColor, pctOf }) => (
               <div key={label} className="p-4 bg-muted/40 rounded-xl border border-border/40">
                 <div className="flex items-center gap-2 mb-2">
