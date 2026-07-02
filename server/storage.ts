@@ -5,14 +5,17 @@ import { eq, inArray } from "drizzle-orm";
 export interface IStorage {
   getAssets(userId: string): Promise<Asset[]>;
   createAsset(userId: string, asset: InsertAsset): Promise<Asset>;
+  getAssetById(id: number): Promise<Asset | undefined>;
   deleteAsset(id: number): Promise<void>;
 
   getDebts(userId: string): Promise<Debt[]>;
   createDebt(userId: string, debt: InsertDebt): Promise<Debt>;
+  getDebtById(id: number): Promise<Debt | undefined>;
   deleteDebt(id: number): Promise<void>;
 
   getSubscriptions(userId: string): Promise<Subscription[]>;
   createSubscription(userId: string, sub: InsertSubscription): Promise<Subscription>;
+  getSubscriptionById(id: number): Promise<Subscription | undefined>;
   deleteSubscription(id: number): Promise<void>;
 
   getIntakeForm(userId: string): Promise<IntakeForm | undefined>;
@@ -43,6 +46,10 @@ export class DatabaseStorage implements IStorage {
     const [result] = await db.insert(assets).values({ ...asset, userId }).returning();
     return result;
   }
+  async getAssetById(id: number) {
+    const [result] = await db.select().from(assets).where(eq(assets.id, id));
+    return result;
+  }
   async deleteAsset(id: number) {
     await db.delete(assets).where(eq(assets.id, id));
   }
@@ -54,6 +61,10 @@ export class DatabaseStorage implements IStorage {
     const [result] = await db.insert(debts).values({ ...debt, userId }).returning();
     return result;
   }
+  async getDebtById(id: number) {
+    const [result] = await db.select().from(debts).where(eq(debts.id, id));
+    return result;
+  }
   async deleteDebt(id: number) {
     await db.delete(debts).where(eq(debts.id, id));
   }
@@ -63,6 +74,10 @@ export class DatabaseStorage implements IStorage {
   }
   async createSubscription(userId: string, sub: InsertSubscription) {
     const [result] = await db.insert(subscriptions).values({ ...sub, userId }).returning();
+    return result;
+  }
+  async getSubscriptionById(id: number) {
+    const [result] = await db.select().from(subscriptions).where(eq(subscriptions.id, id));
     return result;
   }
   async deleteSubscription(id: number) {

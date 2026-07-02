@@ -143,23 +143,8 @@ export default function Dashboard() {
   }
 
   // Total liquid capital at retirement = projected investment nest egg + cash buffer lump sum.
-  // Cash is already liquid and contributes to sustainable withdrawal just like invested assets.
   // Physical assets (home value) are still excluded — those are not withdrawable at a 4% rate.
   const totalCapitalAtRetirement = projectedNestEgg + monthlySavings;
-  const monthlyWithdrawalGross = (totalCapitalAtRetirement * withdrawalRatePct) / 12;
-  // Tax fractions apply to investment accounts + cash (cash is taxable-equivalent)
-  const totalWithdrawable = retirementSavings + portfolioValue + monthlySavings;
-  const preTaxBase = retirementSavings + portfolioValuePreTax;
-  const taxableBase = portfolioValueTaxable + monthlySavings; // cash savings are taxable-equivalent
-  const rothBase = portfolioValueRoth;
-  const preTaxFraction = totalWithdrawable > 0 ? preTaxBase / totalWithdrawable : 1;
-  const taxableFraction = totalWithdrawable > 0 ? taxableBase / totalWithdrawable : 0;
-  const rothFraction = totalWithdrawable > 0 ? rothBase / totalWithdrawable : 0;
-  const preTaxWithdrawal = monthlyWithdrawalGross * preTaxFraction * (1 - effectiveTaxRate);
-  const taxableWithdrawal = monthlyWithdrawalGross * taxableFraction * (1 - effectiveTaxRate * 0.5);
-  const rothWithdrawal = monthlyWithdrawalGross * rothFraction;
-  const monthlyWithdrawal = preTaxWithdrawal + taxableWithdrawal + rothWithdrawal;
-  const effectiveTaxPaid = monthlyWithdrawalGross - monthlyWithdrawal;
 
   // Other post-retirement income (pension, part-time work, annuity, etc.)
   const otherRetirementIncome = Number(intake?.monthlyIncome || 0) + Number(intake?.spouseMonthlyIncome || 0);
@@ -173,9 +158,51 @@ export default function Dashboard() {
   // Full SS once all benefits phase in (for "eventual" income display)
   const ssFullyActive = yourSS + (spouseSSStartAge !== null ? spouseSS : 0);
 
-  // At-retirement income: withdrawal + SS that has already started + other income (pension etc.)
-  const totalRetirementIncomeAtStart = monthlyWithdrawal + ssAtRetirement + otherRetirementIncome;
-  // Eventual full income once all SS phases in
+  // ── Cash-buffer-first withdrawal sequencing ─────────────────────────────
+  // The cash buffer is a bridge fund: it's spent down dollar-for-dollar (NOT at the
+  // withdrawal rate) to cover whatever expenses aren't already met by Social Security /
+  // other income. Only once the buffer would be exhausted does 401k/portfolio withdrawal
+  // begin — so the "withdrawal rate" only applies to the residual gap, at whatever age
+  // that turns out to be, not automatically at the retirement date.
+  const monthlyIncomeGapAtRetirement = Math.max(0, adjustedRetirementExpenses - ssAtRetirement - otherRetirementIncome);
+  const cashBufferMonthlyDraw = Math.min(monthlySavings, monthlyIncomeGapAtRetirement);
+  const remainingIncomeGap = monthlyIncomeGapAtRetirement - cashBufferMonthlyDraw;
+
+  // Age the buffer is projected to run dry at this draw rate — this is the effective
+  // "withdrawal start age" for the 401k/portfolio (informational; ignores inflation drift
+  // and any SS that starts mid-bridge, same approximation used for the buffer StatCard below).
+  const bufferMonthlyDraw = cashBufferMonthlyDraw;
+  const healthcareForBuffer = healthcareAtRetirement;
+  const totalCashBuffer = Math.round(monthlySavings);
+  const bufferMonths = bufferMonthlyDraw > 0 ? Math.ceil(totalCashBuffer / bufferMonthlyDraw) : 0;
+  const bufferRunsOutAge = bufferMonthlyDraw > 0 ? targetAge + Math.floor(bufferMonths / 12) : targetAge;
+  const withdrawalStartAge = monthlySavings > 0 && bufferMonthlyDraw > 0 ? bufferRunsOutAge : targetAge;
+
+  // 401k/portfolio withdrawal only kicks in once the cash buffer alone can't cover the gap.
+  // When it does kick in, it draws the full sustainable amount the withdrawal rate provides
+  // (not capped to the exact dollar need) — same "how much can I safely withdraw" meaning as
+  // before, just deferred until the buffer is actually insufficient.
+  const nestEggSustainableMonthly = (projectedNestEgg * withdrawalRatePct) / 12;
+  const monthlyWithdrawalGross = remainingIncomeGap > 0 ? nestEggSustainableMonthly : 0;
+  // Tax fractions apply to investment accounts only — the cash buffer draw-down isn't taxed
+  // (it's already-taxed savings being spent, not investment income).
+  const totalWithdrawable = retirementSavings + portfolioValue;
+  const preTaxBase = retirementSavings + portfolioValuePreTax;
+  const taxableBase = portfolioValueTaxable;
+  const rothBase = portfolioValueRoth;
+  const preTaxFraction = totalWithdrawable > 0 ? preTaxBase / totalWithdrawable : 1;
+  const taxableFraction = totalWithdrawable > 0 ? taxableBase / totalWithdrawable : 0;
+  const rothFraction = totalWithdrawable > 0 ? rothBase / totalWithdrawable : 0;
+  const preTaxWithdrawal = monthlyWithdrawalGross * preTaxFraction * (1 - effectiveTaxRate);
+  const taxableWithdrawal = monthlyWithdrawalGross * taxableFraction * (1 - effectiveTaxRate * 0.5);
+  const rothWithdrawal = monthlyWithdrawalGross * rothFraction;
+  const monthlyWithdrawal = preTaxWithdrawal + taxableWithdrawal + rothWithdrawal;
+  const effectiveTaxPaid = monthlyWithdrawalGross - monthlyWithdrawal;
+
+  // At-retirement income: cash bridge draw + 401k/portfolio withdrawal (net of tax) + SS
+  // that has already started + other income (pension etc.)
+  const totalRetirementIncomeAtStart = cashBufferMonthlyDraw + monthlyWithdrawal + ssAtRetirement + otherRetirementIncome;
+  // Eventual full income once all SS phases in (buffer assumed exhausted by then)
   const totalRetirementIncome = monthlyWithdrawal + ssFullyActive + otherRetirementIncome;
 
   const incomeCoverageScore = adjustedRetirementExpenses > 0
@@ -249,16 +276,10 @@ export default function Dashboard() {
     return i % step === 0 || i === arr.length - 1;
   });
 
-  const totalCashBuffer = Math.round(monthlySavings);
-  const inflatedExpensesForBuffer = monthlyRetirementExpenses * Math.pow(1 + inflationRate, yearsToRetire);
-  const healthcareForBuffer = targetAge < medicareAge ? healthcareCost : 0;
-  const bufferMonthlyDraw = inflatedExpensesForBuffer + healthcareForBuffer;
-  const bufferMonths = bufferMonthlyDraw > 0 ? Math.ceil(totalCashBuffer / bufferMonthlyDraw) : 0;
-  const bufferRunsOutAge = targetAge + Math.floor(bufferMonths / 12);
-
   // Pie chart shows income at retirement date — SS only included if it has started by then
   const retirementIncomeData = [
-    { name: `${Number(intake?.withdrawalRate || 4)}% Withdrawal`, value: Math.round(monthlyWithdrawal), fill: '#4f46e5' },
+    { name: 'Cash Buffer', value: Math.round(cashBufferMonthlyDraw), fill: '#f97316' },
+    { name: withdrawalStartAge > targetAge ? `${Number(intake?.withdrawalRate || 4)}% Withdrawal (starts ~${withdrawalStartAge})` : `${Number(intake?.withdrawalRate || 4)}% Withdrawal`, value: Math.round(monthlyWithdrawal), fill: '#4f46e5' },
     { name: targetAge >= userSSStartAge ? 'Your SS' : `Your SS (starts ${userSSStartAge})`, value: Math.round(targetAge >= userSSStartAge ? yourSS : 0), fill: '#10b981' },
     { name: spouseSSStartAge !== null && targetAge >= spouseSSStartAge ? 'Spouse SS' : `Spouse SS (starts ${spouseSSStartAge ?? '—'})`, value: Math.round(spouseSSStartAge !== null && targetAge >= spouseSSStartAge ? spouseSS : 0), fill: '#f59e0b' },
     { name: 'Other Income', value: Math.round(otherRetirementIncome), fill: '#8b5cf6' },
@@ -328,14 +349,14 @@ export default function Dashboard() {
             value={`$${Math.round(totalRetirementIncomeAtStart).toLocaleString()}`} 
             icon={<Target />} 
             delay={0.2}
-            tooltip={`Income at retirement (age ${targetAge}): ${Number(intake?.withdrawalRate || 4)}% withdrawal from $${Math.round(totalCapitalAtRetirement).toLocaleString()} total liquid capital (investments $${Math.round(projectedNestEgg).toLocaleString()} + cash buffer $${Math.round(monthlySavings).toLocaleString()}) = $${Math.round(monthlyWithdrawalGross).toLocaleString()} gross − $${Math.round(effectiveTaxPaid).toLocaleString()} tax = $${Math.round(monthlyWithdrawal).toLocaleString()} net${ssAtRetirement > 0 ? ` + SS $${Math.round(ssAtRetirement).toLocaleString()}/mo` : ""}${otherRetirementIncome > 0 ? ` + other income $${Math.round(otherRetirementIncome).toLocaleString()}/mo` : ""}${ssFullyActive > ssAtRetirement ? `. Rises to $${Math.round(totalRetirementIncome).toLocaleString()}/mo once all SS phases in.` : ""}${rothBase > 0 ? ` Roth accounts ($${Math.round(rothBase).toLocaleString()}) are tax-free.` : ''}${taxableBase > 0 ? ` Taxable accounts taxed at reduced rate.` : ''} Home equity and physical assets excluded.`}
+            tooltip={`Income at retirement (age ${targetAge}): your $${Math.round(monthlySavings).toLocaleString()} cash buffer is drawn first, dollar-for-dollar, covering $${Math.round(cashBufferMonthlyDraw).toLocaleString()}/mo of the expense gap${remainingIncomeGap > 0 ? ` — since that's not quite enough, a ${Number(intake?.withdrawalRate || 4)}% withdrawal from your $${Math.round(projectedNestEgg).toLocaleString()} invested nest egg (401k/portfolio) also begins right away` : `, which fully covers the gap — no 401k/portfolio withdrawal needed yet`}. ${withdrawalStartAge > targetAge ? `If the buffer alone keeps covering things, 401k/portfolio withdrawals aren't projected to start until ~age ${withdrawalStartAge}, once the cash buffer runs out.` : ''} Gross withdrawal $${Math.round(monthlyWithdrawalGross).toLocaleString()} − $${Math.round(effectiveTaxPaid).toLocaleString()} tax = $${Math.round(monthlyWithdrawal).toLocaleString()} net${ssAtRetirement > 0 ? ` + SS $${Math.round(ssAtRetirement).toLocaleString()}/mo` : ""}${otherRetirementIncome > 0 ? ` + other income $${Math.round(otherRetirementIncome).toLocaleString()}/mo` : ""}${ssFullyActive > ssAtRetirement ? `. Rises to $${Math.round(totalRetirementIncome).toLocaleString()}/mo once all SS phases in.` : ""}${rothBase > 0 ? ` Roth accounts ($${Math.round(rothBase).toLocaleString()}) are tax-free.` : ''}${taxableBase > 0 ? ` Taxable accounts taxed at reduced rate.` : ''} Home equity and physical assets excluded.`}
           />
-          <StatCard 
-            title="Retirement Cash Buffer" 
-            value={`$${totalCashBuffer.toLocaleString()}`} 
-            icon={<PiggyBank />} 
+          <StatCard
+            title="Retirement Cash Buffer"
+            value={`$${totalCashBuffer.toLocaleString()}`}
+            icon={<PiggyBank />}
             delay={0.3}
-            tooltip={`Your saved cash buffer supports you from retirement at age ${targetAge}. At ~$${Math.round(bufferMonthlyDraw).toLocaleString()}/mo draw (inflation-adjusted expenses${healthcareForBuffer > 0 ? ' + healthcare' : ''}), it lasts ~${bufferMonths} months (until ~age ${bufferRunsOutAge}). Once depleted, ${Number(intake?.withdrawalRate || 4)}% nest egg withdrawals kick in.`}
+            tooltip={`Your saved cash buffer supports you from retirement at age ${targetAge}. At ~$${Math.round(bufferMonthlyDraw).toLocaleString()}/mo draw (expenses net of Social Security/other income), it lasts ~${bufferMonths} months (until ~age ${bufferRunsOutAge}). 401k/portfolio withdrawals don't start until then — the ${Number(intake?.withdrawalRate || 4)}% withdrawal rate only applies once the buffer is depleted.`}
           />
           <StatCard 
             title="Retirement Monthly Expenses" 

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useDebts, useCreateDebt, useDeleteDebt } from "@/hooks/use-finance";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { useToast } from "@/hooks/use-toast";
 import { Plus, Trash2, CreditCard, GraduationCap, Home } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -8,6 +9,7 @@ export default function Debts() {
   const { data: debts = [], isLoading } = useDebts();
   const createMutation = useCreateDebt();
   const deleteMutation = useDeleteDebt();
+  const { toast } = useToast();
   const [showForm, setShowForm] = useState(false);
   const [formData, setFormData] = useState({ 
     name: "", type: "Credit Card", amount: "", interestRate: "", minimumPayment: "" 
@@ -118,7 +120,11 @@ export default function Debts() {
                   {getIcon(debt.type)}
                 </div>
                 <button
-                  onClick={() => deleteMutation.mutate(debt.id)}
+                  onClick={() => deleteMutation.mutate(debt.id, {
+                    onSuccess: () => toast({ title: `Removed ${debt.name}` }),
+                    onError: (err: any) => toast({ title: "Couldn't delete debt", description: err?.message || "Please try again", variant: "destructive" }),
+                  })}
+                  disabled={deleteMutation.isPending}
                   className="p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg opacity-0 group-hover:opacity-100 transition-all"
                 >
                   <Trash2 size={16} />

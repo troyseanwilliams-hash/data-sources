@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useSubscriptions, useCreateSubscription, useDeleteSubscription } from "@/hooks/use-finance";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { useToast } from "@/hooks/use-toast";
 import { Plus, Trash2, Rotate3d, Play, Monitor, Music } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -8,6 +9,7 @@ export default function Subscriptions() {
   const { data: subs = [], isLoading } = useSubscriptions();
   const createMutation = useCreateSubscription();
   const deleteMutation = useDeleteSubscription();
+  const { toast } = useToast();
   const [showForm, setShowForm] = useState(false);
   const [formData, setFormData] = useState({ 
     name: "", amount: "", billingCycle: "monthly", nextBillingDate: new Date().toISOString().split('T')[0] 
@@ -144,7 +146,11 @@ export default function Subscriptions() {
                     </td>
                     <td className="p-4 text-right">
                       <button
-                        onClick={() => deleteMutation.mutate(sub.id)}
+                        onClick={() => deleteMutation.mutate(sub.id, {
+                          onSuccess: () => toast({ title: `Removed ${sub.name}` }),
+                          onError: (err: any) => toast({ title: "Couldn't delete subscription", description: err?.message || "Please try again", variant: "destructive" }),
+                        })}
+                        disabled={deleteMutation.isPending}
                         className="p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-all"
                       >
                         <Trash2 size={16} />

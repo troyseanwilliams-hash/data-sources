@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAssets, useCreateAsset, useDeleteAsset } from "@/hooks/use-finance";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { useToast } from "@/hooks/use-toast";
 import { Plus, Trash2, Wallet, Building, LineChart } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -8,6 +9,7 @@ export default function Assets() {
   const { data: assets = [], isLoading } = useAssets();
   const createMutation = useCreateAsset();
   const deleteMutation = useDeleteAsset();
+  const { toast } = useToast();
   const [showForm, setShowForm] = useState(false);
   const [formData, setFormData] = useState({ name: "", type: "Bank Account", value: "" });
 
@@ -135,7 +137,11 @@ export default function Assets() {
                   {getIcon(asset.type)}
                 </div>
                 <button
-                  onClick={() => deleteMutation.mutate(asset.id)}
+                  onClick={() => deleteMutation.mutate(asset.id, {
+                    onSuccess: () => toast({ title: `Removed ${asset.name}` }),
+                    onError: (err: any) => toast({ title: "Couldn't delete asset", description: err?.message || "Please try again", variant: "destructive" }),
+                  })}
+                  disabled={deleteMutation.isPending}
                   className="p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg opacity-0 group-hover:opacity-100 transition-all"
                   title="Delete asset"
                 >
