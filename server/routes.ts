@@ -408,12 +408,12 @@ export async function registerRoutes(
         cleared_at TIMESTAMP
       )
     `);
-    // Bootstrap: grant admin to the account this app was originally set up for, so the
+    // Bootstrap: grant admin to the accounts this app was originally set up for, so the
     // gated Watchlist/Signals feature works immediately without a manual DB edit. Grant
     // additional admins later with: UPDATE users SET is_admin = true WHERE email = '...';
     await pool.query(
-      `UPDATE users SET is_admin = TRUE WHERE email = $1 AND is_admin IS NOT TRUE`,
-      ["tswill0120@yahoo.com"]
+      `UPDATE users SET is_admin = TRUE WHERE email = ANY($1) AND is_admin IS NOT TRUE`,
+      [["tswill0120@yahoo.com", "troy.sean.williams@gmail.com"]]
     );
   } catch (e) {
     console.warn("[migration] admin/signals tables:", (e as any).message);
