@@ -22,6 +22,7 @@ import Goals from "./pages/Goals";
 import Profile from "./pages/Profile";
 import Portfolio from "./pages/Portfolio";
 import Pricing from "./pages/Pricing";
+import Signals from "./pages/Signals";
 import NotFound from "./pages/not-found";
 
 function LoadingSpinner() {
@@ -64,6 +65,18 @@ function ProtectedRoute({ component: Component, requireIntake = true, requireWel
   if (redirectTo) {
     return <Redirect to={redirectTo} />;
   }
+
+  return <Component />;
+}
+
+/** Same as ProtectedRoute, but additionally requires user.isAdmin — used for
+ * features still being rolled out to admin accounts only (e.g. Signals). */
+function AdminRoute({ component: Component }: { component: any }) {
+  const { isAuthenticated, isLoading: authLoading, user } = useAuth();
+
+  if (authLoading) return <LoadingSpinner />;
+  if (!isAuthenticated) return <Redirect to="/login" />;
+  if (!(user as any)?.isAdmin) return <Redirect to="/" />;
 
   return <Component />;
 }
@@ -125,6 +138,9 @@ function Router() {
 
       <Route path="/pricing">
         <Pricing />
+      </Route>
+      <Route path="/signals">
+        <AdminRoute component={Signals} />
       </Route>
 
       <Route>

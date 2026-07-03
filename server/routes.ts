@@ -9,12 +9,15 @@ import { registerChatRoutes } from "./replit_integrations/chat";
 import { registerImageRoutes } from "./replit_integrations/image";
 import { getStockPrice, getStockQuote, type StockQuote } from "./services/stockPrice";
 import { computeAssetAllocation } from "./services/assetComposition";
+import { getHistoricalCloses } from "./services/historicalPrices";
+import { computeIndicators, evaluateCandidateSignals, evaluateHoldingSignals, rankAndAllocate, DEFAULT_SIGNAL_SETTINGS } from "./services/signalEngine";
 import OpenAI from "openai";
 import {
   requireTier,
   enforceFreePortfolioLimit,
   enforceFreeHoldingsLimit,
 } from "./tiers";
+import { requireAdmin } from "./admin";
 
 import { isAuthenticated, authStorage } from "./replit_integrations/auth";
 
@@ -351,6 +354,69 @@ export async function registerRoutes(
     `);
   } catch (e) {
     console.warn("[migration] trial/stripe columns:", (e as any).message);
+  }
+
+  // ── Admin flag + Watchlist/Signals tables migration (idempotent) ────────
+  try {
+    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN DEFAULT FALSE`);
+    await pool.query(`
+      ALTER TABLE portfolios ADD COLUMN IF NOT EXISTS available_cash NUMERIC(14, 2) NOT NULL DEFAULT 0
+    `);
+    await pool.query(`
+      ALTER TABLE portfolios ADD COLUMN IF NOT EXISTS monitor_signals BOOLEAN NOT NULL DEFAULT FALSE
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS watchlist_items (
+        id SERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        portfolio_id INTEGER,
+        symbol TEXT NOT NULL,
+        target_buy_price NUMERIC(12, 2),
+        target_sell_price NUMERIC(12, 2),
+        notes TEXT,
+        active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS signal_settings (
+        id SERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL UNIQUE,
+        sma_short_period INTEGER NOT NULL DEFAULT 50,
+        sma_long_period INTEGER NOT NULL DEFAULT 200,
+        rsi_period INTEGER NOT NULL DEFAULT 14,
+        rsi_overbought NUMERIC(5, 2) NOT NULL DEFAULT 70,
+        rsi_oversold NUMERIC(5, 2) NOT NULL DEFAULT 30,
+        trim_gain_pct NUMERIC(5, 2) NOT NULL DEFAULT 25,
+        stop_loss_pct NUMERIC(5, 2) NOT NULL DEFAULT 15,
+        email_notifications BOOLEAN NOT NULL DEFAULT TRUE,
+        updated_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS signal_alerts (
+        id SERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        signal_type TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        price_at_trigger NUMERIC(12, 2) NOT NULL,
+        read BOOLEAN NOT NULL DEFAULT FALSE,
+        email_sent_at TIMESTAMP,
+        active BOOLEAN NOT NULL DEFAULT TRUE,
+        triggered_at TIMESTAMP DEFAULT NOW(),
+        cleared_at TIMESTAMP
+      )
+    `);
+    // Bootstrap: grant admin to the account this app was originally set up for, so the
+    // gated Watchlist/Signals feature works immediately without a manual DB edit. Grant
+    // additional admins later with: UPDATE users SET is_admin = true WHERE email = '...';
+    await pool.query(
+      `UPDATE users SET is_admin = TRUE WHERE email = $1 AND is_admin IS NOT TRUE`,
+      ["tswill0120@yahoo.com"]
+    );
+  } catch (e) {
+    console.warn("[migration] admin/signals tables:", (e as any).message);
   }
 
   // ── Stripe routes ────────────────────────────────────────────────────────
@@ -1106,6 +1172,233 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
       await storage.deleteSubscription(id);
       res.status(204).send();
     } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // Watchlist & Signals — ADMIN ONLY for now (see server/admin.ts)
+  // Rule-based technical monitoring. Educational signals, not financial advice
+  // or investment recommendations, and this never places trades.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  function toSettingsWithDefaults(row: any) {
+    if (!row) return DEFAULT_SIGNAL_SETTINGS;
+    return {
+      smaShortPeriod: row.smaShortPeriod ?? DEFAULT_SIGNAL_SETTINGS.smaShortPeriod,
+      smaLongPeriod: row.smaLongPeriod ?? DEFAULT_SIGNAL_SETTINGS.smaLongPeriod,
+      rsiPeriod: row.rsiPeriod ?? DEFAULT_SIGNAL_SETTINGS.rsiPeriod,
+      rsiOverbought: row.rsiOverbought ?? DEFAULT_SIGNAL_SETTINGS.rsiOverbought,
+      rsiOversold: row.rsiOversold ?? DEFAULT_SIGNAL_SETTINGS.rsiOversold,
+      trimGainPct: row.trimGainPct ?? DEFAULT_SIGNAL_SETTINGS.trimGainPct,
+      stopLossPct: row.stopLossPct ?? DEFAULT_SIGNAL_SETTINGS.stopLossPct,
+      emailNotifications: row.emailNotifications ?? DEFAULT_SIGNAL_SETTINGS.emailNotifications,
+    };
+  }
+
+  // ── Portfolio available cash ─────────────────────────────────────────────
+  app.patch(api.portfolios.updateCash.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+    try {
+      const id = Number(req.params.id);
+      const portfolio = await verifyPortfolioOwnership(req.user.claims.sub, id);
+      if (!portfolio) return res.status(404).json({ message: "Portfolio not found" });
+      const { availableCash } = req.body;
+      if (availableCash === undefined || isNaN(Number(availableCash)) || Number(availableCash) < 0) {
+        return res.status(400).json({ message: "availableCash must be a non-negative number" });
+      }
+      const updated = await storage.updatePortfolioCash(id, String(availableCash));
+      res.json(updated);
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
+  });
+
+  // ── Portfolio signal-monitoring assignment (which portfolios the Signals feature watches) ──
+  app.patch(api.portfolios.updateMonitoring.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+    try {
+      const id = Number(req.params.id);
+      const portfolio = await verifyPortfolioOwnership(req.user.claims.sub, id);
+      if (!portfolio) return res.status(404).json({ message: "Portfolio not found" });
+      const { monitorSignals } = req.body;
+      if (typeof monitorSignals !== "boolean") {
+        return res.status(400).json({ message: "monitorSignals must be a boolean" });
+      }
+      const updated = await storage.updatePortfolioMonitoring(id, monitorSignals);
+      res.json(updated);
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
+  });
+
+  // ── Watchlist CRUD ────────────────────────────────────────────────────────
+  app.get(api.watchlist.list.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+    res.json(await storage.getWatchlist(req.user.claims.sub));
+  });
+  app.post(api.watchlist.create.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+    try {
+      const input = api.watchlist.create.input.parse({ ...req.body, symbol: String(req.body.symbol || "").toUpperCase() });
+      const item = await storage.addWatchlistItem(req.user.claims.sub, input);
+      res.status(201).json(item);
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
+  });
+  app.patch(api.watchlist.update.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+    try {
+      const id = Number(req.params.id);
+      const existing = await storage.getWatchlistItemById(id);
+      if (!existing || existing.userId !== req.user.claims.sub) return res.status(404).json({ message: "Watchlist item not found" });
+      const { symbol, targetBuyPrice, targetSellPrice, notes, active, portfolioId } = req.body;
+      const data: any = {};
+      if (symbol !== undefined) data.symbol = String(symbol).toUpperCase();
+      if (targetBuyPrice !== undefined) data.targetBuyPrice = targetBuyPrice;
+      if (targetSellPrice !== undefined) data.targetSellPrice = targetSellPrice;
+      if (notes !== undefined) data.notes = notes;
+      if (active !== undefined) data.active = active;
+      if (portfolioId !== undefined) data.portfolioId = portfolioId;
+      const updated = await storage.updateWatchlistItem(id, data);
+      res.json(updated);
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
+  });
+  app.delete(api.watchlist.delete.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+    try {
+      const id = Number(req.params.id);
+      const existing = await storage.getWatchlistItemById(id);
+      if (!existing || existing.userId !== req.user.claims.sub) return res.status(404).json({ message: "Watchlist item not found" });
+      await storage.deleteWatchlistItem(id);
+      res.status(204).send();
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
+  });
+
+  // ── Signal settings (thresholds) ─────────────────────────────────────────
+  app.get(api.signals.settings.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+    const row = await storage.getSignalSettings(req.user.claims.sub);
+    res.json(toSettingsWithDefaults(row));
+  });
+  app.patch(api.signals.updateSettings.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+    try {
+      const input = api.signals.updateSettings.input.parse(req.body);
+      const updated = await storage.upsertSignalSettings(req.user.claims.sub, input);
+      res.json(toSettingsWithDefaults(updated));
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
+  });
+
+  // ── Recommendations (BUY candidates from the watchlist, ranked + cash-allocated) ──
+  app.get(api.signals.recommendations.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const [watchlist, userPortfolios, settingsRow] = await Promise.all([
+        storage.getWatchlist(userId),
+        storage.getPortfolios(userId),
+        storage.getSignalSettings(userId),
+      ]);
+      const settings = toSettingsWithDefaults(settingsRow);
+      const activeItems = watchlist.filter((w) => w.active);
+      // Only portfolios explicitly assigned to be monitored contribute cash toward buy allocations.
+      const monitoredPortfolios = userPortfolios.filter((p) => (p as any).monitorSignals);
+      const totalAvailableCash = monitoredPortfolios.reduce((sum, p) => sum + Number((p as any).availableCash || 0), 0);
+
+      const evaluated: Array<{ symbol: string; price: number; flags: any[]; indicators: any; targetBuyPrice: number | null }> = [];
+      for (const item of activeItems) {
+        const quote = await getStockQuote(item.symbol);
+        if (!quote) continue;
+        const closes = await getHistoricalCloses(item.symbol);
+        if (!closes) continue;
+        const closeValues = closes.map((c) => c.close);
+        const indicators = computeIndicators(closeValues, quote.price, settings);
+        const targetBuyPrice = item.targetBuyPrice ? Number(item.targetBuyPrice) : null;
+        const flags = evaluateCandidateSignals(indicators, settings, targetBuyPrice);
+        evaluated.push({ symbol: item.symbol, price: quote.price, flags, indicators, targetBuyPrice });
+      }
+
+      const ranked = rankAndAllocate(evaluated, totalAvailableCash);
+      res.json({
+        availableCash: totalAvailableCash,
+        monitoredPortfolioCount: monitoredPortfolios.length,
+        candidates: evaluated.map((e) => ({
+          symbol: e.symbol,
+          price: e.price,
+          indicators: e.indicators,
+          flags: e.flags,
+          suggestedAllocation: ranked.find((r) => r.symbol === e.symbol)?.suggestedAllocation ?? 0,
+        })),
+        disclaimer: "Educational, rule-based technical signals only — not financial advice or a recommendation to buy any security. Verify independently before investing.",
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ── Holding signals (SELL/trim/stop-loss flags on what you already own) ──
+  app.get(api.signals.holdingSignals.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const [userPortfolios, watchlist, settingsRow] = await Promise.all([
+        storage.getPortfolios(userId),
+        storage.getWatchlist(userId),
+        storage.getSignalSettings(userId),
+      ]);
+      const settings = toSettingsWithDefaults(settingsRow);
+      const watchlistBySymbol = new Map(watchlist.map((w) => [w.symbol, w]));
+
+      // Only scan holdings in portfolios the user has explicitly assigned to be monitored.
+      const monitoredPortfolios = userPortfolios.filter((p) => (p as any).monitorSignals);
+
+      const results: any[] = [];
+      for (const p of monitoredPortfolios) {
+        const holdings = await storage.getHoldings(p.id);
+        for (const h of holdings) {
+          const closes = await getHistoricalCloses(h.symbol);
+          const currentPrice = Number(h.currentPrice);
+          if (!closes || !currentPrice) continue;
+          const closeValues = closes.map((c) => c.close);
+          const indicators = computeIndicators(closeValues, currentPrice, settings);
+          const wl = watchlistBySymbol.get(h.symbol);
+          const targetSellPrice = wl?.targetSellPrice ? Number(wl.targetSellPrice) : null;
+          const flags = evaluateHoldingSignals(indicators, settings, Number(h.costBasis), targetSellPrice);
+          results.push({
+            holdingId: h.id,
+            portfolioId: p.id,
+            portfolioName: p.name,
+            symbol: h.symbol,
+            shares: Number(h.shares),
+            costBasis: Number(h.costBasis),
+            currentPrice,
+            indicators,
+            flags,
+          });
+        }
+      }
+      res.json({
+        holdings: results,
+        monitoredPortfolioCount: monitoredPortfolios.length,
+        disclaimer: "Educational, rule-based technical signals only — not financial advice or a recommendation to sell any security. Verify independently before acting.",
+      });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // ── Notification center ──────────────────────────────────────────────────
+  app.get(api.signals.alerts.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+    res.json(await storage.getSignalAlerts(req.user.claims.sub));
+  });
+  app.patch(api.signals.markAlertRead.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+    try {
+      const id = Number(req.params.id);
+      await storage.markSignalAlertRead(id);
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
+  });
+  app.post(api.signals.markAllAlertsRead.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+    await storage.markAllSignalAlertsRead(req.user.claims.sub);
+    res.json({ ok: true });
   });
 
   return httpServer;

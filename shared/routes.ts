@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { insertAssetSchema, insertDebtSchema, insertSubscriptionSchema, insertIntakeFormSchema, insertPortfolioSchema, insertHoldingSchema, assets, debts, subscriptions, intakeForms, portfolios, portfolioHoldings } from './schema';
+import { insertAssetSchema, insertDebtSchema, insertSubscriptionSchema, insertIntakeFormSchema, insertPortfolioSchema, insertHoldingSchema, insertWatchlistItemSchema, updateSignalSettingsSchema, assets, debts, subscriptions, intakeForms, portfolios, portfolioHoldings, watchlistItems, signalSettings, signalAlerts } from './schema';
 
 export const api = {
   assets: {
@@ -33,10 +33,27 @@ export const api = {
     holdings: { method: 'GET' as const, path: '/api/portfolios/:id/holdings' as const },
     addHolding: { method: 'POST' as const, path: '/api/portfolios/:id/holdings' as const, input: insertHoldingSchema },
     refreshPrices: { method: 'POST' as const, path: '/api/portfolios/refresh-prices' as const },
+    updateCash: { method: 'PATCH' as const, path: '/api/portfolios/:id/cash' as const },
+    updateMonitoring: { method: 'PATCH' as const, path: '/api/portfolios/:id/monitor' as const },
   },
   holdings: {
     update: { method: 'PATCH' as const, path: '/api/holdings/:id' as const },
     delete: { method: 'DELETE' as const, path: '/api/holdings/:id' as const },
+  },
+  watchlist: {
+    list: { method: 'GET' as const, path: '/api/watchlist' as const, responses: { 200: z.array(z.custom<typeof watchlistItems.$inferSelect>()) } },
+    create: { method: 'POST' as const, path: '/api/watchlist' as const, input: insertWatchlistItemSchema, responses: { 201: z.custom<typeof watchlistItems.$inferSelect>() } },
+    update: { method: 'PATCH' as const, path: '/api/watchlist/:id' as const },
+    delete: { method: 'DELETE' as const, path: '/api/watchlist/:id' as const, responses: { 204: z.void() } },
+  },
+  signals: {
+    settings: { method: 'GET' as const, path: '/api/signals/settings' as const },
+    updateSettings: { method: 'PATCH' as const, path: '/api/signals/settings' as const, input: updateSignalSettingsSchema },
+    recommendations: { method: 'GET' as const, path: '/api/signals/recommendations' as const },
+    holdingSignals: { method: 'GET' as const, path: '/api/signals/holdings' as const },
+    alerts: { method: 'GET' as const, path: '/api/signals/alerts' as const, responses: { 200: z.array(z.custom<typeof signalAlerts.$inferSelect>()) } },
+    markAlertRead: { method: 'PATCH' as const, path: '/api/signals/alerts/:id/read' as const },
+    markAllAlertsRead: { method: 'POST' as const, path: '/api/signals/alerts/read-all' as const },
   },
 };
 
@@ -58,3 +75,5 @@ export type SubscriptionInput = z.infer<typeof api.subscriptions.create.input>;
 export type IntakeInput = z.infer<typeof api.intake.submit.input>;
 export type PortfolioInput = z.infer<typeof api.portfolios.create.input>;
 export type HoldingInput = z.infer<typeof api.portfolios.addHolding.input>;
+export type WatchlistItemInput = z.infer<typeof api.watchlist.create.input>;
+export type SignalSettingsInput = z.infer<typeof api.signals.updateSettings.input>;

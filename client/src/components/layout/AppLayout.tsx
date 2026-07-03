@@ -12,6 +12,7 @@ import {
   MoreHorizontal,
   X,
   Settings2,
+  Radar,
 } from "lucide-react";
 import logoIcon from "@assets/glidepathway-logo-icon.png";
 import {
@@ -26,6 +27,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useTheme } from "@/components/ThemeProvider";
 import { useRecommendations } from "@/hooks/use-finance";
 import { useTier } from "@/hooks/use-tier";
+import { NotificationBell } from "@/components/NotificationBell";
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
@@ -34,6 +36,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const [portalLoading, setPortalLoading] = useState(false);
   const { tier, tierLabel, isPlusOrHigher } = useTier();
+  const isAdmin = !!(user as any)?.isAdmin;
 
   // Load recommendations to show urgent count badge
   const { data: recsData } = useRecommendations();
@@ -72,6 +75,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
     { name: "Debts", href: "/debts", icon: CreditCard },
     { name: "Profile", href: "/profile", icon: UserCircle },
     { name: "Pricing", href: "/pricing", icon: BadgeDollarSign },
+    ...(isAdmin ? [{ name: "Signals", href: "/signals", icon: Radar }] : []),
   ];
 
   const mobileMainItems = navItems.slice(0, 4);
@@ -106,12 +110,16 @@ export function AppLayout({ children }: { children: ReactNode }) {
           >
             {theme === "dark" ? <Sun size={20} /> : <Moon size={20} />}
           </button>
-          <button className="hidden sm:flex p-2 text-muted-foreground hover:text-foreground transition-colors relative">
-            <Bell size={20} />
-            {urgentCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full border-2 border-background" />
-            )}
-          </button>
+          {isAdmin ? (
+            <NotificationBell />
+          ) : (
+            <button className="hidden sm:flex p-2 text-muted-foreground hover:text-foreground transition-colors relative">
+              <Bell size={20} />
+              {urgentCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full border-2 border-background" />
+              )}
+            </button>
+          )}
           
           <div className="h-8 w-[1px] bg-border mx-2 hidden sm:block" />
           

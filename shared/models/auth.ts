@@ -27,6 +27,7 @@ export const users = pgTable("users", {
   smsOptIn: boolean("sms_opt_in").default(false),
   emailOptIn: boolean("email_opt_in").default(false),
   welcomeCompleted: boolean("welcome_completed").default(false),
+  isAdmin: boolean("is_admin").default(false),
   tier: varchar("tier").default("free"),
   trialTier: varchar("trial_tier"),
   trialEndsAt: timestamp("trial_ends_at"),

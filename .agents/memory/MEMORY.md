@@ -1,0 +1,2 @@
+- [Session auth cookie limits curl testing](session-cookie-testing.md) — app session cookie is `secure: true`, so curl over plain http://localhost never receives it; use the browser testing tool instead.
+- [Zip-update workflow pattern](zip-update-workflow.md) — user drops a "changed files" zip and says "Update"; diff against live code, skip pure reordering/identical files, apply only genuine deltas.

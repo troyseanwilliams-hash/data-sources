@@ -1,6 +1,7 @@
 import cron from "node-cron";
 import { storage } from "./storage";
 import { getStockPrice } from "./services/stockPrice";
+import { runSignalMonitorPass } from "./services/signalMonitor";
 import { log } from "./index";
 
 let symbolQueue: string[] = [];
@@ -41,6 +42,15 @@ async function updateNextSymbol() {
   }
 }
 
+async function runSignalMonitorTick() {
+  try {
+    const { symbolsEvaluated, alertsOpened } = await runSignalMonitorPass();
+    log(`[cron] Signal monitor pass: ${symbolsEvaluated} symbol(s) evaluated, ${alertsOpened} new alert(s)`, "cron");
+  } catch (err) {
+    log(`[cron] Signal monitor error: ${err}`, "cron");
+  }
+}
+
 export function initCronJobs() {
   cron.schedule("* * * * *", async () => {
     try {
@@ -51,4 +61,9 @@ export function initCronJobs() {
   });
 
   log("[cron] Stock price cron job initialized (every minute)", "cron");
+
+  // Watchlist/Signals monitoring — admin-only feature, so this stays cheap even
+  // when nobody has set anything up yet (empty watchlist/portfolios = instant no-op).
+  cron.schedule("*/15 * * * *", runSignalMonitorTick);
+  log("[cron] Signal monitor cron job initialized (every 15 minutes)", "cron");
 }

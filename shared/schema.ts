@@ -83,6 +83,11 @@ export const portfolios = pgTable("portfolios", {
   name: text("name").notNull(),
   includeInNetWorth: boolean("include_in_net_worth").notNull().default(true),
   taxType: text("tax_type").notNull().default("pre-tax"),
+  // Uninvested cash sitting in this portfolio, available to deploy into new positions.
+  availableCash: numeric("available_cash", { precision: 14, scale: 2 }).notNull().default("0"),
+  // Whether this portfolio is assigned to the Watchlist & Signals feature — only monitored
+  // portfolios' holdings are scanned for sell/trim signals and their cash counted for buys.
+  monitorSignals: boolean("monitor_signals").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -96,6 +101,54 @@ export const portfolioHoldings = pgTable("portfolio_holdings", {
   lastUpdated: timestamp("last_updated").defaultNow(),
 });
 
+// ─── Watchlist & Signals (T-Signals — admin-only monitoring feature) ────────
+// Candidate symbols a user wants monitored for BUY opportunities (in addition to
+// their existing holdings, which are monitored for SELL/trim signals).
+export const watchlistItems = pgTable("watchlist_items", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  portfolioId: integer("portfolio_id"), // optional: cash source this candidate would be bought with
+  symbol: text("symbol").notNull(),
+  targetBuyPrice: numeric("target_buy_price", { precision: 12, scale: 2 }),
+  targetSellPrice: numeric("target_sell_price", { precision: 12, scale: 2 }),
+  notes: text("notes"),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// Configurable technical-signal thresholds, per user (falls back to sensible defaults
+// in code when a user has no row yet).
+export const signalSettings = pgTable("signal_settings", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull().unique(),
+  smaShortPeriod: integer("sma_short_period").notNull().default(50),
+  smaLongPeriod: integer("sma_long_period").notNull().default(200),
+  rsiPeriod: integer("rsi_period").notNull().default(14),
+  rsiOverbought: numeric("rsi_overbought", { precision: 5, scale: 2 }).notNull().default("70"),
+  rsiOversold: numeric("rsi_oversold", { precision: 5, scale: 2 }).notNull().default("30"),
+  trimGainPct: numeric("trim_gain_pct", { precision: 5, scale: 2 }).notNull().default("25"), // suggest trimming a holding up this much from cost basis
+  stopLossPct: numeric("stop_loss_pct", { precision: 5, scale: 2 }).notNull().default("15"), // suggest a stop-loss look this far below cost basis
+  emailNotifications: boolean("email_notifications").notNull().default(true),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// A fired BUY/SELL/TRIM signal event — powers the notification center and email alerts.
+// One row per (symbol, signalType) trigger; re-evaluated and left alone until the
+// underlying condition clears and re-fires, so users aren't re-notified every cron tick.
+export const signalAlerts = pgTable("signal_alerts", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  symbol: text("symbol").notNull(),
+  signalType: text("signal_type").notNull(), // 'buy' | 'sell' | 'trim' | 'stop_loss' | 'target_buy' | 'target_sell'
+  reason: text("reason").notNull(),
+  priceAtTrigger: numeric("price_at_trigger", { precision: 12, scale: 2 }).notNull(),
+  read: boolean("read").notNull().default(false),
+  emailSentAt: timestamp("email_sent_at"),
+  active: boolean("active").notNull().default(true), // false once the underlying condition has cleared
+  triggeredAt: timestamp("triggered_at").defaultNow(),
+  clearedAt: timestamp("cleared_at"),
+});
+
 // Zod schemas
 export const insertAssetSchema = createInsertSchema(assets).omit({ id: true, userId: true });
 export const insertDebtSchema = createInsertSchema(debts).omit({ id: true, userId: true });
@@ -103,6 +156,8 @@ export const insertSubscriptionSchema = createInsertSchema(subscriptions).omit({
 export const insertIntakeFormSchema = createInsertSchema(intakeForms).omit({ id: true, userId: true, createdAt: true });
 export const insertPortfolioSchema = createInsertSchema(portfolios).omit({ id: true, userId: true, createdAt: true });
 export const insertHoldingSchema = createInsertSchema(portfolioHoldings).omit({ id: true, currentPrice: true, lastUpdated: true });
+export const insertWatchlistItemSchema = createInsertSchema(watchlistItems).omit({ id: true, userId: true, createdAt: true });
+export const updateSignalSettingsSchema = createInsertSchema(signalSettings).omit({ id: true, userId: true, updatedAt: true }).partial();
 
 // Types
 export type Asset = typeof assets.$inferSelect;
@@ -122,3 +177,11 @@ export type InsertPortfolio = z.infer<typeof insertPortfolioSchema>;
 
 export type PortfolioHolding = typeof portfolioHoldings.$inferSelect;
 export type InsertHolding = z.infer<typeof insertHoldingSchema>;
+
+export type WatchlistItem = typeof watchlistItems.$inferSelect;
+export type InsertWatchlistItem = z.infer<typeof insertWatchlistItemSchema>;
+
+export type SignalSettings = typeof signalSettings.$inferSelect;
+export type UpdateSignalSettings = z.infer<typeof updateSignalSettingsSchema>;
+
+export type SignalAlert = typeof signalAlerts.$inferSelect;

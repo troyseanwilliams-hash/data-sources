@@ -1,6 +1,6 @@
 import { db } from "./db";
-import { assets, debts, subscriptions, intakeForms, portfolios, portfolioHoldings, type InsertAsset, type Asset, type InsertDebt, type Debt, type InsertSubscription, type Subscription, type InsertIntakeForm, type IntakeForm, type Portfolio, type InsertPortfolio, type PortfolioHolding, type InsertHolding } from "@shared/schema";
-import { eq, inArray } from "drizzle-orm";
+import { assets, debts, subscriptions, intakeForms, portfolios, portfolioHoldings, watchlistItems, signalSettings, signalAlerts, type InsertAsset, type Asset, type InsertDebt, type Debt, type InsertSubscription, type Subscription, type InsertIntakeForm, type IntakeForm, type Portfolio, type InsertPortfolio, type PortfolioHolding, type InsertHolding, type WatchlistItem, type InsertWatchlistItem, type SignalSettings, type UpdateSignalSettings, type SignalAlert } from "@shared/schema";
+import { eq, inArray, and } from "drizzle-orm";
 
 export interface IStorage {
   getAssets(userId: string): Promise<Asset[]>;
@@ -22,6 +22,7 @@ export interface IStorage {
   upsertIntakeForm(userId: string, form: InsertIntakeForm): Promise<IntakeForm>;
 
   getPortfolios(userId: string): Promise<Portfolio[]>;
+  getAllPortfolios(): Promise<Portfolio[]>;
   createPortfolio(userId: string, portfolio: InsertPortfolio): Promise<Portfolio>;
   updatePortfolio(id: number, data: Partial<InsertPortfolio>): Promise<Portfolio>;
   deletePortfolio(id: number): Promise<void>;
@@ -36,6 +37,29 @@ export interface IStorage {
   updateHolding(id: number, data: { shares?: string; costBasis?: string; symbol?: string }): Promise<PortfolioHolding>;
   updateHoldingPrice(id: number, price: string): Promise<void>;
   updateHoldingPriceBySymbol(symbol: string, price: string): Promise<void>;
+
+  updatePortfolioCash(id: number, availableCash: string): Promise<Portfolio>;
+  updatePortfolioMonitoring(id: number, monitorSignals: boolean): Promise<Portfolio>;
+  getMonitoredPortfolios(userId: string): Promise<Portfolio[]>;
+
+  // Watchlist & Signals
+  getWatchlist(userId: string): Promise<WatchlistItem[]>;
+  addWatchlistItem(userId: string, item: InsertWatchlistItem): Promise<WatchlistItem>;
+  getWatchlistItemById(id: number): Promise<WatchlistItem | undefined>;
+  updateWatchlistItem(id: number, data: Partial<InsertWatchlistItem>): Promise<WatchlistItem>;
+  deleteWatchlistItem(id: number): Promise<void>;
+  getAllWatchlistItems(): Promise<WatchlistItem[]>;
+
+  getSignalSettings(userId: string): Promise<SignalSettings | undefined>;
+  upsertSignalSettings(userId: string, data: UpdateSignalSettings): Promise<SignalSettings>;
+
+  getSignalAlerts(userId: string, opts?: { activeOnly?: boolean }): Promise<SignalAlert[]>;
+  getActiveSignalAlert(userId: string, symbol: string, signalType: string): Promise<SignalAlert | undefined>;
+  createSignalAlert(data: { userId: string; symbol: string; signalType: string; reason: string; priceAtTrigger: string }): Promise<SignalAlert>;
+  markSignalAlertCleared(id: number): Promise<void>;
+  markSignalAlertRead(id: number): Promise<void>;
+  markSignalAlertEmailed(id: number): Promise<void>;
+  markAllSignalAlertsRead(userId: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -98,6 +122,9 @@ export class DatabaseStorage implements IStorage {
   async getPortfolios(userId: string) {
     return await db.select().from(portfolios).where(eq(portfolios.userId, userId));
   }
+  async getAllPortfolios() {
+    return await db.select().from(portfolios);
+  }
   async createPortfolio(userId: string, portfolio: InsertPortfolio) {
     const [result] = await db.insert(portfolios).values({ ...portfolio, userId }).returning();
     return result;
@@ -155,6 +182,84 @@ export class DatabaseStorage implements IStorage {
   }
   async updateHoldingPriceBySymbol(symbol: string, price: string) {
     await db.update(portfolioHoldings).set({ currentPrice: price, lastUpdated: new Date() }).where(eq(portfolioHoldings.symbol, symbol));
+  }
+
+  async updatePortfolioCash(id: number, availableCash: string) {
+    const [result] = await db.update(portfolios).set({ availableCash }).where(eq(portfolios.id, id)).returning();
+    return result;
+  }
+  async updatePortfolioMonitoring(id: number, monitorSignals: boolean) {
+    const [result] = await db.update(portfolios).set({ monitorSignals }).where(eq(portfolios.id, id)).returning();
+    return result;
+  }
+  async getMonitoredPortfolios(userId: string) {
+    return await db.select().from(portfolios).where(and(eq(portfolios.userId, userId), eq(portfolios.monitorSignals, true)));
+  }
+
+  // ── Watchlist & Signals ─────────────────────────────────────────────────
+  async getWatchlist(userId: string) {
+    return await db.select().from(watchlistItems).where(eq(watchlistItems.userId, userId));
+  }
+  async addWatchlistItem(userId: string, item: InsertWatchlistItem) {
+    const [result] = await db.insert(watchlistItems).values({ ...item, userId }).returning();
+    return result;
+  }
+  async getWatchlistItemById(id: number) {
+    const [result] = await db.select().from(watchlistItems).where(eq(watchlistItems.id, id));
+    return result;
+  }
+  async updateWatchlistItem(id: number, data: Partial<InsertWatchlistItem>) {
+    const [result] = await db.update(watchlistItems).set(data).where(eq(watchlistItems.id, id)).returning();
+    return result;
+  }
+  async deleteWatchlistItem(id: number) {
+    await db.delete(watchlistItems).where(eq(watchlistItems.id, id));
+  }
+  async getAllWatchlistItems() {
+    return await db.select().from(watchlistItems).where(eq(watchlistItems.active, true));
+  }
+
+  async getSignalSettings(userId: string) {
+    const [result] = await db.select().from(signalSettings).where(eq(signalSettings.userId, userId));
+    return result;
+  }
+  async upsertSignalSettings(userId: string, data: UpdateSignalSettings) {
+    const [result] = await db
+      .insert(signalSettings)
+      .values({ ...data, userId, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: signalSettings.userId, set: { ...data, updatedAt: new Date() } })
+      .returning();
+    return result;
+  }
+
+  async getSignalAlerts(userId: string, opts?: { activeOnly?: boolean }) {
+    if (opts?.activeOnly) {
+      return await db.select().from(signalAlerts).where(and(eq(signalAlerts.userId, userId), eq(signalAlerts.active, true)));
+    }
+    return await db.select().from(signalAlerts).where(eq(signalAlerts.userId, userId));
+  }
+  async getActiveSignalAlert(userId: string, symbol: string, signalType: string) {
+    const [result] = await db
+      .select()
+      .from(signalAlerts)
+      .where(and(eq(signalAlerts.userId, userId), eq(signalAlerts.symbol, symbol), eq(signalAlerts.signalType, signalType), eq(signalAlerts.active, true)));
+    return result;
+  }
+  async createSignalAlert(data: { userId: string; symbol: string; signalType: string; reason: string; priceAtTrigger: string }) {
+    const [result] = await db.insert(signalAlerts).values(data).returning();
+    return result;
+  }
+  async markSignalAlertCleared(id: number) {
+    await db.update(signalAlerts).set({ active: false, clearedAt: new Date() }).where(eq(signalAlerts.id, id));
+  }
+  async markSignalAlertRead(id: number) {
+    await db.update(signalAlerts).set({ read: true }).where(eq(signalAlerts.id, id));
+  }
+  async markSignalAlertEmailed(id: number) {
+    await db.update(signalAlerts).set({ emailSentAt: new Date() }).where(eq(signalAlerts.id, id));
+  }
+  async markAllSignalAlertsRead(userId: string) {
+    await db.update(signalAlerts).set({ read: true }).where(eq(signalAlerts.userId, userId));
   }
 }
 
