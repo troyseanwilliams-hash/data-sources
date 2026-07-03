@@ -120,7 +120,12 @@ export default function Signals() {
         </div>
 
         {settingsOpen && settings && (
-          <SignalSettingsPanel settings={settings} onSave={(data) => updateSettings.mutate(data, {
+          <SignalSettingsPanel settings={settings} onSave={(data) => updateSettings.mutate({
+            ...data,
+            smaShortPeriod: Number(data.smaShortPeriod),
+            smaLongPeriod: Number(data.smaLongPeriod),
+            rsiPeriod: Number(data.rsiPeriod),
+          }, {
             onSuccess: () => toast({ title: "Signal thresholds updated" }),
             onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
           })} saving={updateSettings.isPending} />
