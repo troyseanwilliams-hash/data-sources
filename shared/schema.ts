@@ -129,6 +129,26 @@ export const signalSettings = pgTable("signal_settings", {
   trimGainPct: numeric("trim_gain_pct", { precision: 5, scale: 2 }).notNull().default("25"), // suggest trimming a holding up this much from cost basis
   stopLossPct: numeric("stop_loss_pct", { precision: 5, scale: 2 }).notNull().default("15"), // suggest a stop-loss look this far below cost basis
   emailNotifications: boolean("email_notifications").notNull().default(true),
+  // MACD (momentum crossover) — buy on bullish cross, sell on bearish cross.
+  macdEnabled: boolean("macd_enabled").notNull().default(true),
+  macdFastPeriod: integer("macd_fast_period").notNull().default(12),
+  macdSlowPeriod: integer("macd_slow_period").notNull().default(26),
+  macdSignalPeriod: integer("macd_signal_period").notNull().default(9),
+  // Bollinger Bands — mean-reversion: buy near the lower band, sell/trim near the upper band.
+  bollingerEnabled: boolean("bollinger_enabled").notNull().default(true),
+  bollingerPeriod: integer("bollinger_period").notNull().default(20),
+  bollingerStdDev: numeric("bollinger_std_dev", { precision: 4, scale: 2 }).notNull().default("2"),
+  // Volume confirmation — flags when a move happens on unusually heavy volume.
+  volumeConfirmationEnabled: boolean("volume_confirmation_enabled").notNull().default(true),
+  volumeSpikeMultiplier: numeric("volume_spike_multiplier", { precision: 4, scale: 2 }).notNull().default("1.5"),
+  // ATR-based trailing stop — volatility-adjusted stop-loss instead of one flat %.
+  atrStopEnabled: boolean("atr_stop_enabled").notNull().default(true),
+  atrPeriod: integer("atr_period").notNull().default(14),
+  atrMultiplier: numeric("atr_multiplier", { precision: 4, scale: 2 }).notNull().default("2.5"),
+  // ADX-style trend-strength filter — suppresses SMA crossover signals in choppy/sideways markets.
+  adxFilterEnabled: boolean("adx_filter_enabled").notNull().default(true),
+  adxPeriod: integer("adx_period").notNull().default(14),
+  adxThreshold: numeric("adx_threshold", { precision: 5, scale: 2 }).notNull().default("20"),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 

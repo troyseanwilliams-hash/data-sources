@@ -1,17 +1,19 @@
 /**
- * Periodic pass that evaluates every admin user's watchlist candidates and current
- * holdings against their signal-rule thresholds, opens a new in-app + email alert
- * the moment a rule newly triggers, and auto-clears alerts whose condition is no
- * longer true. Called from server/cron.ts on a schedule — not meant to be invoked
- * per-request (that's what the /api/signals/* routes are for).
+ * Periodic pass that evaluates every eligible user's watchlist candidates and current
+ * holdings against their signal-rule thresholds (capped to their free/Pro tier via
+ * applyTierCaps), opens a new in-app + email alert the moment a rule newly triggers,
+ * and auto-clears alerts whose condition is no longer true. Called from server/cron.ts
+ * on a schedule — not meant to be invoked per-request (that's what the /api/signals/*
+ * routes are for).
  */
 
 import { storage } from "../storage";
 import { authStorage } from "../replit_integrations/auth";
 import { getStockQuote } from "./stockPrice";
-import { getHistoricalCloses } from "./historicalPrices";
+import { getHistoricalBars } from "./historicalPrices";
 import { computeIndicators, evaluateCandidateSignals, evaluateHoldingSignals, DEFAULT_SIGNAL_SETTINGS } from "./signalEngine";
 import { sendSignalAlertEmail } from "./email";
+import { SIGNALS_PRO_GATE_ENABLED, getSignalsTier, applyTierCaps } from "../admin";
 
 function toSettingsWithDefaults(row: any) {
   if (!row) return DEFAULT_SIGNAL_SETTINGS;
@@ -24,6 +26,21 @@ function toSettingsWithDefaults(row: any) {
     trimGainPct: row.trimGainPct ?? DEFAULT_SIGNAL_SETTINGS.trimGainPct,
     stopLossPct: row.stopLossPct ?? DEFAULT_SIGNAL_SETTINGS.stopLossPct,
     emailNotifications: row.emailNotifications ?? DEFAULT_SIGNAL_SETTINGS.emailNotifications,
+    macdEnabled: row.macdEnabled ?? DEFAULT_SIGNAL_SETTINGS.macdEnabled,
+    macdFastPeriod: row.macdFastPeriod ?? DEFAULT_SIGNAL_SETTINGS.macdFastPeriod,
+    macdSlowPeriod: row.macdSlowPeriod ?? DEFAULT_SIGNAL_SETTINGS.macdSlowPeriod,
+    macdSignalPeriod: row.macdSignalPeriod ?? DEFAULT_SIGNAL_SETTINGS.macdSignalPeriod,
+    bollingerEnabled: row.bollingerEnabled ?? DEFAULT_SIGNAL_SETTINGS.bollingerEnabled,
+    bollingerPeriod: row.bollingerPeriod ?? DEFAULT_SIGNAL_SETTINGS.bollingerPeriod,
+    bollingerStdDev: row.bollingerStdDev ?? DEFAULT_SIGNAL_SETTINGS.bollingerStdDev,
+    volumeConfirmationEnabled: row.volumeConfirmationEnabled ?? DEFAULT_SIGNAL_SETTINGS.volumeConfirmationEnabled,
+    volumeSpikeMultiplier: row.volumeSpikeMultiplier ?? DEFAULT_SIGNAL_SETTINGS.volumeSpikeMultiplier,
+    atrStopEnabled: row.atrStopEnabled ?? DEFAULT_SIGNAL_SETTINGS.atrStopEnabled,
+    atrPeriod: row.atrPeriod ?? DEFAULT_SIGNAL_SETTINGS.atrPeriod,
+    atrMultiplier: row.atrMultiplier ?? DEFAULT_SIGNAL_SETTINGS.atrMultiplier,
+    adxFilterEnabled: row.adxFilterEnabled ?? DEFAULT_SIGNAL_SETTINGS.adxFilterEnabled,
+    adxPeriod: row.adxPeriod ?? DEFAULT_SIGNAL_SETTINGS.adxPeriod,
+    adxThreshold: row.adxThreshold ?? DEFAULT_SIGNAL_SETTINGS.adxThreshold,
   };
 }
 
@@ -79,19 +96,24 @@ export async function runSignalMonitorPass(): Promise<{ symbolsEvaluated: number
     storage.getAllPortfolios(),
   ]);
 
-  // Only evaluate for admin users — this whole feature is gated to admins for now.
+  // Eligibility mirrors requireSignalsAccess in server/admin.ts: admins always run,
+  // and everyone else joins in once SIGNALS_PRO_GATE_ENABLED is flipped on (free-tier
+  // users get the capped indicator set via applyTierCaps below, Pro gets the full set).
   const userIds = new Set<string>([...watchlist.map((w) => w.userId), ...allPortfolios.map((p) => p.userId)]);
-  const adminUsers = new Map<string, { email: string | null }>();
+  const eligibleUsers = new Map<string, { email: string | null; user: any }>();
   for (const userId of userIds) {
     const user = await authStorage.getUser(userId);
-    if (user && (user as any).isAdmin) {
-      adminUsers.set(userId, { email: user.email ?? null });
+    if (!user) continue;
+    const isAdmin = !!(user as any).isAdmin;
+    if (isAdmin || SIGNALS_PRO_GATE_ENABLED) {
+      eligibleUsers.set(userId, { email: user.email ?? null, user });
     }
   }
 
-  for (const [userId, { email }] of adminUsers) {
+  for (const [userId, { email, user }] of eligibleUsers) {
     const settingsRow = await storage.getSignalSettings(userId);
-    const settings = toSettingsWithDefaults(settingsRow);
+    const tier = await getSignalsTier(user);
+    const settings = applyTierCaps(toSettingsWithDefaults(settingsRow), tier);
     const beforeAlerts = await storage.getSignalAlerts(userId, { activeOnly: true });
     alertsBefore += beforeAlerts.length;
 
@@ -99,10 +121,10 @@ export async function runSignalMonitorPass(): Promise<{ symbolsEvaluated: number
     const myWatchlist = watchlist.filter((w) => w.userId === userId && w.active);
     for (const item of myWatchlist) {
       const quote = await getStockQuote(item.symbol);
-      const closes = await getHistoricalCloses(item.symbol);
-      if (!quote || !closes) continue;
+      const bars = await getHistoricalBars(item.symbol);
+      if (!quote || !bars) continue;
       symbolsEvaluated++;
-      const indicators = computeIndicators(closes.map((c) => c.close), quote.price, settings);
+      const indicators = computeIndicators(bars, quote.price, settings);
       const targetBuyPrice = item.targetBuyPrice ? Number(item.targetBuyPrice) : null;
       const flags = evaluateCandidateSignals(indicators, settings, targetBuyPrice);
       await reconcileAlerts(userId, item.symbol, flags, quote.price, email, settings.emailNotifications);
@@ -116,10 +138,10 @@ export async function runSignalMonitorPass(): Promise<{ symbolsEvaluated: number
       for (const h of holdings) {
         const currentPrice = Number(h.currentPrice);
         if (!currentPrice) continue;
-        const closes = await getHistoricalCloses(h.symbol);
-        if (!closes) continue;
+        const bars = await getHistoricalBars(h.symbol);
+        if (!bars) continue;
         symbolsEvaluated++;
-        const indicators = computeIndicators(closes.map((c) => c.close), currentPrice, settings);
+        const indicators = computeIndicators(bars, currentPrice, settings);
         const wl = watchlistBySymbol.get(h.symbol);
         const targetSellPrice = wl?.targetSellPrice ? Number(wl.targetSellPrice) : null;
         const flags = evaluateHoldingSignals(indicators, settings, Number(h.costBasis), targetSellPrice);

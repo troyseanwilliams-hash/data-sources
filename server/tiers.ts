@@ -39,6 +39,9 @@ export const TIER_FEATURES = {
     spousalCoordination: false,
     aiChat: false,
     pdfExport: false,
+    // Documentation-only for now — actual enforcement is requireSignalsAccess in
+    // server/admin.ts, which stays admin-only until SIGNALS_PRO_GATE_ENABLED flips on.
+    signalsMonitoring: false,
   },
   plus: {
     maxPortfolios: Infinity,
@@ -51,6 +54,7 @@ export const TIER_FEATURES = {
     spousalCoordination: false,
     aiChat: false,
     pdfExport: true,
+    signalsMonitoring: false,
   },
   pro: {
     maxPortfolios: Infinity,
@@ -63,6 +67,7 @@ export const TIER_FEATURES = {
     spousalCoordination: true,
     aiChat: true,
     pdfExport: true,
+    signalsMonitoring: true,
   },
 } as const satisfies Record<Tier, object>;
 

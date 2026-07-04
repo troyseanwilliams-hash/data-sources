@@ -15,7 +15,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import {
   Eye, Plus, Trash2, TrendingUp,
-  Settings2, ChevronDown, ShieldAlert, Loader2, Info, Radar,
+  Settings2, ChevronDown, ShieldAlert, Loader2, Info, Radar, Lock, Sparkles,
 } from "lucide-react";
 
 const FLAG_STYLES: Record<string, { label: string; color: string }> = {
@@ -91,6 +91,10 @@ export default function Signals() {
   const monitoredPortfolios = portfolios.filter((p: any) => p.monitorSignals);
   const totalAvailableCash = monitoredPortfolios.reduce((sum: number, p: any) => sum + Number(p.availableCash || 0), 0);
 
+  const activeWatchlistCount = watchlist.filter((w: any) => w.active).length;
+  const watchlistLimit: number | null = settings?.watchlistLimit ?? null;
+  const atWatchlistCap = watchlistLimit !== null && activeWatchlistCount >= watchlistLimit;
+
   return (
     <AppLayout>
       <div className="space-y-8">
@@ -99,15 +103,26 @@ export default function Signals() {
             <div className="flex items-center gap-2">
               <h1 className="text-3xl font-display font-bold text-foreground tracking-tight">Watchlist &amp; Signals</h1>
               <span className="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">Admin Preview</span>
+              <span className="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20">Pro Feature — Launching Soon</span>
+              {settings?.signalsTier && (
+                <span className={`flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full border ${
+                  settings.signalsTier === "pro"
+                    ? "bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/20"
+                    : "bg-muted text-muted-foreground border-border"
+                }`}>
+                  {settings.signalsTier === "pro" && <Sparkles size={9} />}
+                  {settings.signalsTier === "pro" ? "Pro Tier" : "Free Tier"}
+                </span>
+              )}
             </div>
-            <p className="text-muted-foreground mt-1">Monitor your holdings and cash for buy/sell points, based on transparent technical rules you control.</p>
+            <p className="text-muted-foreground mt-1">Monitor your holdings and cash for buy/sell points, based on transparent technical rules you control — SMA crossovers, RSI, MACD, Bollinger Bands, volume confirmation, and a volatility-adjusted (ATR) trailing stop.</p>
           </div>
           <button
             onClick={() => setSettingsOpen(!settingsOpen)}
             className="flex items-center gap-2 px-4 py-2 bg-muted hover:bg-muted/70 rounded-xl font-semibold text-sm transition-colors"
           >
             <Settings2 size={16} />
-            Signal Thresholds
+            Indicators &amp; Thresholds
             <ChevronDown size={14} className={`transition-transform ${settingsOpen ? "rotate-180" : ""}`} />
           </button>
         </div>
@@ -115,7 +130,7 @@ export default function Signals() {
         <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-4 py-3 flex items-start gap-3">
           <Info size={16} className="text-amber-600 mt-0.5 flex-shrink-0" />
           <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
-            These are educational, rule-based technical signals (moving-average crossovers, RSI, and % moves off your cost basis or a target price) — not financial advice, not a recommendation to buy or sell any security, and this app never places trades on your behalf. Verify independently before acting.
+            These are educational, rule-based technical signals (SMA crossovers, RSI, MACD, Bollinger Bands, volume confirmation, an ATR-based volatility-adjusted stop, and % moves off your cost basis or a target price) — not financial advice, not a recommendation to buy or sell any security, and this app never places trades on your behalf. Verify independently before acting.
           </p>
         </div>
 
@@ -125,6 +140,12 @@ export default function Signals() {
             smaShortPeriod: Number(data.smaShortPeriod),
             smaLongPeriod: Number(data.smaLongPeriod),
             rsiPeriod: Number(data.rsiPeriod),
+            macdFastPeriod: Number(data.macdFastPeriod),
+            macdSlowPeriod: Number(data.macdSlowPeriod),
+            macdSignalPeriod: Number(data.macdSignalPeriod),
+            bollingerPeriod: Number(data.bollingerPeriod),
+            atrPeriod: Number(data.atrPeriod),
+            adxPeriod: Number(data.adxPeriod),
           }, {
             onSuccess: () => toast({ title: "Signal thresholds updated" }),
             onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
@@ -187,7 +208,17 @@ export default function Signals() {
             <Eye size={18} className="text-primary" />
             <h3 className="font-display font-bold text-lg">Watchlist</h3>
             <span className="text-xs text-muted-foreground">Candidate symbols monitored for buy opportunities</span>
+            {watchlistLimit !== null && (
+              <span className={`ml-auto text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full ${atWatchlistCap ? "bg-amber-500/10 text-amber-600" : "bg-muted text-muted-foreground"}`}>
+                {activeWatchlistCount} / {watchlistLimit} (Free)
+              </span>
+            )}
           </div>
+          {atWatchlistCap && (
+            <p className="text-xs text-amber-600 mb-3">
+              You've reached the free-tier watchlist limit of {watchlistLimit} symbols. Upgrade to Pro for unlimited watchlist tracking.
+            </p>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
             <input
               type="text"
@@ -195,7 +226,8 @@ export default function Signals() {
               value={symbol}
               onChange={(e) => setSymbol(e.target.value.toUpperCase())}
               onKeyDown={(e) => e.key === "Enter" && handleAddWatchlist()}
-              className="p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm font-mono"
+              disabled={atWatchlistCap}
+              className="p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm font-mono disabled:opacity-50"
             />
             <input
               type="number"
@@ -204,7 +236,8 @@ export default function Signals() {
               value={targetBuyPrice}
               onChange={(e) => setTargetBuyPrice(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleAddWatchlist()}
-              className="p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm"
+              disabled={atWatchlistCap}
+              className="p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm disabled:opacity-50"
             />
             <input
               type="number"
@@ -213,11 +246,12 @@ export default function Signals() {
               value={targetSellPrice}
               onChange={(e) => setTargetSellPrice(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleAddWatchlist()}
-              className="p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm"
+              disabled={atWatchlistCap}
+              className="p-2 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm disabled:opacity-50"
             />
             <button
               onClick={handleAddWatchlist}
-              disabled={addWatchlistItem.isPending || !symbol.trim()}
+              disabled={addWatchlistItem.isPending || !symbol.trim() || atWatchlistCap}
               className="px-4 py-2 bg-primary text-primary-foreground rounded-lg font-semibold text-sm hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
             >
               <Plus size={16} /> Add
@@ -343,47 +377,150 @@ export default function Signals() {
   );
 }
 
-function SignalSettingsPanel({ settings, onSave, saving }: { settings: any; onSave: (data: any) => void; saving: boolean }) {
-  const [form, setForm] = useState({
-    smaShortPeriod: String(settings.smaShortPeriod),
-    smaLongPeriod: String(settings.smaLongPeriod),
-    rsiPeriod: String(settings.rsiPeriod),
-    rsiOverbought: String(settings.rsiOverbought),
-    rsiOversold: String(settings.rsiOversold),
-    trimGainPct: String(settings.trimGainPct),
-    stopLossPct: String(settings.stopLossPct),
-    emailNotifications: settings.emailNotifications,
-  });
+const SETTINGS_FIELDS = [
+  "smaShortPeriod", "smaLongPeriod", "rsiPeriod", "rsiOverbought", "rsiOversold",
+  "trimGainPct", "stopLossPct",
+  "macdEnabled", "macdFastPeriod", "macdSlowPeriod", "macdSignalPeriod",
+  "bollingerEnabled", "bollingerPeriod", "bollingerStdDev",
+  "volumeConfirmationEnabled", "volumeSpikeMultiplier",
+  "atrStopEnabled", "atrPeriod", "atrMultiplier",
+  "adxFilterEnabled", "adxPeriod", "adxThreshold",
+  "emailNotifications",
+] as const;
 
-  const field = (key: keyof typeof form, label: string, step = "1") => (
+type SettingsForm = Record<typeof SETTINGS_FIELDS[number], any>;
+
+function IndicatorCard({
+  title, description, enabled, onToggleEnabled, children, locked,
+}: { title: string; description: string; enabled?: boolean; onToggleEnabled?: (v: boolean) => void; children: React.ReactNode; locked?: boolean }) {
+  const dimmed = locked || (onToggleEnabled && !enabled);
+  return (
+    <div className={`p-4 rounded-xl border bg-muted/20 ${locked ? "border-orange-500/20" : "border-border/40"}`}>
+      <div className="flex items-start justify-between gap-3 mb-1">
+        <div className="flex items-center gap-2">
+          <h4 className="font-semibold text-sm">{title}</h4>
+          {locked && (
+            <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-orange-500/10 text-orange-600">
+              <Lock size={8} /> Pro
+            </span>
+          )}
+        </div>
+        {onToggleEnabled && !locked && (
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer flex-shrink-0">
+            <input type="checkbox" checked={!!enabled} onChange={(e) => onToggleEnabled(e.target.checked)} />
+            Enabled
+          </label>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground mb-3">{description}{locked && " Upgrade to Pro to unlock this indicator."}</p>
+      <div className={`grid grid-cols-2 sm:grid-cols-3 gap-3 ${dimmed ? "opacity-40 pointer-events-none" : ""}`}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function SignalSettingsPanel({ settings, onSave, saving }: { settings: any; onSave: (data: any) => void; saving: boolean }) {
+  const initialForm = Object.fromEntries(
+    SETTINGS_FIELDS.map((key) => [key, typeof settings[key] === "boolean" ? settings[key] : String(settings[key])])
+  ) as SettingsForm;
+  const [form, setForm] = useState<SettingsForm>(initialForm);
+  const isFreeTier = settings.signalsTier === "free";
+
+  const setField = (key: typeof SETTINGS_FIELDS[number], value: any) => setForm((f) => ({ ...f, [key]: value }));
+
+  const field = (key: typeof SETTINGS_FIELDS[number], label: string, step = "1") => (
     <div>
       <label className="text-[10px] font-bold uppercase text-muted-foreground">{label}</label>
       <input
         type="number"
         step={step}
         value={form[key] as string}
-        onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
-        className="w-full p-2 mt-1 bg-muted rounded-lg border-none focus:ring-2 focus:ring-primary text-sm"
+        onChange={(e) => setField(key, e.target.value)}
+        className="w-full p-2 mt-1 bg-background rounded-lg border-none focus:ring-2 focus:ring-primary text-sm"
       />
     </div>
   );
 
   return (
     <div className="glass-panel p-6 rounded-2xl">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
-        {field("smaShortPeriod", "Short SMA (days)")}
-        {field("smaLongPeriod", "Long SMA (days)")}
-        {field("rsiPeriod", "RSI period (days)")}
-        {field("rsiOverbought", "RSI overbought", "0.1")}
-        {field("rsiOversold", "RSI oversold", "0.1")}
-        {field("trimGainPct", "Take-profit trigger (% gain)", "0.1")}
-        {field("stopLossPct", "Stop-loss trigger (% loss)", "0.1")}
+      <p className="text-xs text-muted-foreground mb-4">
+        These settings apply account-wide across every symbol you watch. Toggle an indicator off if you don't want it contributing buy/sell flags.
+        {isFreeTier && " Bollinger Bands, volume confirmation, the ATR trailing stop, and the ADX trend filter are Pro-tier indicators — your free tier includes SMA crossover, RSI, MACD, and the cost-basis % rules."}
+      </p>
+      <div className="space-y-3 mb-5">
+        <IndicatorCard title="SMA Crossover + RSI" description="Golden/death cross on your SMA periods, plus RSI overbought/oversold — always on, the original core rules.">
+          {field("smaShortPeriod", "Short SMA (days)")}
+          {field("smaLongPeriod", "Long SMA (days)")}
+          {field("rsiPeriod", "RSI period (days)")}
+          {field("rsiOverbought", "RSI overbought", "0.1")}
+          {field("rsiOversold", "RSI oversold", "0.1")}
+        </IndicatorCard>
+
+        <IndicatorCard
+          title="MACD Crossover"
+          description="Momentum shift: buy when the MACD line crosses above its signal line, sell on the reverse cross. Typically leads a plain SMA crossover."
+          enabled={!!form.macdEnabled}
+          onToggleEnabled={(v) => setField("macdEnabled", v)}
+        >
+          {field("macdFastPeriod", "Fast EMA (days)")}
+          {field("macdSlowPeriod", "Slow EMA (days)")}
+          {field("macdSignalPeriod", "Signal EMA (days)")}
+        </IndicatorCard>
+
+        <IndicatorCard
+          title="Bollinger Bands"
+          description="Mean-reversion: buy near the lower band (statistically stretched down), sell/trim near the upper band (stretched up)."
+          enabled={!!form.bollingerEnabled}
+          onToggleEnabled={(v) => setField("bollingerEnabled", v)}
+          locked={isFreeTier}
+        >
+          {field("bollingerPeriod", "Period (days)")}
+          {field("bollingerStdDev", "Std. deviations", "0.1")}
+        </IndicatorCard>
+
+        <IndicatorCard
+          title="Volume Confirmation"
+          description="Adds a confirmation flag when a buy/sell signal fires on unusually heavy volume — filters out moves with little real participation behind them."
+          enabled={!!form.volumeConfirmationEnabled}
+          onToggleEnabled={(v) => setField("volumeConfirmationEnabled", v)}
+          locked={isFreeTier}
+        >
+          {field("volumeSpikeMultiplier", "Spike threshold (x avg)", "0.1")}
+        </IndicatorCard>
+
+        <IndicatorCard
+          title="ATR Trailing Stop"
+          description="A volatility-adjusted stop-loss — the highest recent high minus a multiple of average true range, instead of one flat % for every stock."
+          enabled={!!form.atrStopEnabled}
+          onToggleEnabled={(v) => setField("atrStopEnabled", v)}
+          locked={isFreeTier}
+        >
+          {field("atrPeriod", "ATR period (days)")}
+          {field("atrMultiplier", "ATR multiplier", "0.1")}
+        </IndicatorCard>
+
+        <IndicatorCard
+          title="Trend-Strength Filter (ADX-style)"
+          description="Suppresses SMA crossover buy/sell signals when the market isn't trending strongly enough for a crossover to be meaningful — cuts down on false signals in choppy, sideways markets."
+          enabled={!!form.adxFilterEnabled}
+          onToggleEnabled={(v) => setField("adxFilterEnabled", v)}
+          locked={isFreeTier}
+        >
+          {field("adxPeriod", "Period (days)")}
+          {field("adxThreshold", "Min. trend strength", "0.1")}
+        </IndicatorCard>
+
+        <IndicatorCard title="Cost-Basis Thresholds" description="Simple % rules off what you paid — always on, independent of the technical indicators above.">
+          {field("trimGainPct", "Take-profit (% gain)", "0.1")}
+          {field("stopLossPct", "Stop-loss (% loss)", "0.1")}
+        </IndicatorCard>
       </div>
       <label className="flex items-center gap-2 mb-4 text-sm">
         <input
           type="checkbox"
-          checked={form.emailNotifications}
-          onChange={(e) => setForm((f) => ({ ...f, emailNotifications: e.target.checked }))}
+          checked={!!form.emailNotifications}
+          onChange={(e) => setField("emailNotifications", e.target.checked)}
         />
         Email me when a new signal fires
       </label>
@@ -392,7 +529,7 @@ function SignalSettingsPanel({ settings, onSave, saving }: { settings: any; onSa
         disabled={saving}
         className="px-5 py-2.5 bg-primary text-primary-foreground rounded-xl font-semibold text-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
       >
-        {saving ? "Saving..." : "Save Thresholds"}
+        {saving ? "Saving..." : "Save Settings"}
       </button>
     </div>
   );

@@ -17,6 +17,7 @@ export interface TierFeatures {
   spousalCoordination: boolean;
   aiChat: boolean;
   pdfExport: boolean;
+  signalsMonitoring: boolean;
 }
 
 interface TrialInfo {

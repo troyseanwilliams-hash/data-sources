@@ -9,7 +9,7 @@ import { registerChatRoutes } from "./replit_integrations/chat";
 import { registerImageRoutes } from "./replit_integrations/image";
 import { getStockPrice, getStockQuote, type StockQuote } from "./services/stockPrice";
 import { computeAssetAllocation } from "./services/assetComposition";
-import { getHistoricalCloses } from "./services/historicalPrices";
+import { getHistoricalBars } from "./services/historicalPrices";
 import { computeIndicators, evaluateCandidateSignals, evaluateHoldingSignals, rankAndAllocate, DEFAULT_SIGNAL_SETTINGS } from "./services/signalEngine";
 import OpenAI from "openai";
 import {
@@ -17,7 +17,7 @@ import {
   enforceFreePortfolioLimit,
   enforceFreeHoldingsLimit,
 } from "./tiers";
-import { requireAdmin } from "./admin";
+import { requireSignalsAccess, getSignalsTier, applyTierCaps, SIGNALS_TIER_LIMITS } from "./admin";
 
 import { isAuthenticated, authStorage } from "./replit_integrations/auth";
 
@@ -407,6 +407,26 @@ export async function registerRoutes(
         triggered_at TIMESTAMP DEFAULT NOW(),
         cleared_at TIMESTAMP
       )
+    `);
+    // Additional indicator toggles (MACD, Bollinger, Volume, ATR, ADX) — added after the
+    // initial signal_settings table shipped, so these come in as an idempotent ALTER pass.
+    await pool.query(`
+      ALTER TABLE signal_settings
+        ADD COLUMN IF NOT EXISTS macd_enabled                 BOOLEAN NOT NULL DEFAULT TRUE,
+        ADD COLUMN IF NOT EXISTS macd_fast_period             INTEGER NOT NULL DEFAULT 12,
+        ADD COLUMN IF NOT EXISTS macd_slow_period             INTEGER NOT NULL DEFAULT 26,
+        ADD COLUMN IF NOT EXISTS macd_signal_period           INTEGER NOT NULL DEFAULT 9,
+        ADD COLUMN IF NOT EXISTS bollinger_enabled            BOOLEAN NOT NULL DEFAULT TRUE,
+        ADD COLUMN IF NOT EXISTS bollinger_period             INTEGER NOT NULL DEFAULT 20,
+        ADD COLUMN IF NOT EXISTS bollinger_std_dev            NUMERIC(4, 2) NOT NULL DEFAULT 2,
+        ADD COLUMN IF NOT EXISTS volume_confirmation_enabled  BOOLEAN NOT NULL DEFAULT TRUE,
+        ADD COLUMN IF NOT EXISTS volume_spike_multiplier      NUMERIC(4, 2) NOT NULL DEFAULT 1.5,
+        ADD COLUMN IF NOT EXISTS atr_stop_enabled              BOOLEAN NOT NULL DEFAULT TRUE,
+        ADD COLUMN IF NOT EXISTS atr_period                   INTEGER NOT NULL DEFAULT 14,
+        ADD COLUMN IF NOT EXISTS atr_multiplier                NUMERIC(4, 2) NOT NULL DEFAULT 2.5,
+        ADD COLUMN IF NOT EXISTS adx_filter_enabled            BOOLEAN NOT NULL DEFAULT TRUE,
+        ADD COLUMN IF NOT EXISTS adx_period                   INTEGER NOT NULL DEFAULT 14,
+        ADD COLUMN IF NOT EXISTS adx_threshold                NUMERIC(5, 2) NOT NULL DEFAULT 20
     `);
     // Bootstrap: grant admin to the accounts this app was originally set up for, so the
     // gated Watchlist/Signals feature works immediately without a manual DB edit. Grant
@@ -1191,11 +1211,26 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
       trimGainPct: row.trimGainPct ?? DEFAULT_SIGNAL_SETTINGS.trimGainPct,
       stopLossPct: row.stopLossPct ?? DEFAULT_SIGNAL_SETTINGS.stopLossPct,
       emailNotifications: row.emailNotifications ?? DEFAULT_SIGNAL_SETTINGS.emailNotifications,
+      macdEnabled: row.macdEnabled ?? DEFAULT_SIGNAL_SETTINGS.macdEnabled,
+      macdFastPeriod: row.macdFastPeriod ?? DEFAULT_SIGNAL_SETTINGS.macdFastPeriod,
+      macdSlowPeriod: row.macdSlowPeriod ?? DEFAULT_SIGNAL_SETTINGS.macdSlowPeriod,
+      macdSignalPeriod: row.macdSignalPeriod ?? DEFAULT_SIGNAL_SETTINGS.macdSignalPeriod,
+      bollingerEnabled: row.bollingerEnabled ?? DEFAULT_SIGNAL_SETTINGS.bollingerEnabled,
+      bollingerPeriod: row.bollingerPeriod ?? DEFAULT_SIGNAL_SETTINGS.bollingerPeriod,
+      bollingerStdDev: row.bollingerStdDev ?? DEFAULT_SIGNAL_SETTINGS.bollingerStdDev,
+      volumeConfirmationEnabled: row.volumeConfirmationEnabled ?? DEFAULT_SIGNAL_SETTINGS.volumeConfirmationEnabled,
+      volumeSpikeMultiplier: row.volumeSpikeMultiplier ?? DEFAULT_SIGNAL_SETTINGS.volumeSpikeMultiplier,
+      atrStopEnabled: row.atrStopEnabled ?? DEFAULT_SIGNAL_SETTINGS.atrStopEnabled,
+      atrPeriod: row.atrPeriod ?? DEFAULT_SIGNAL_SETTINGS.atrPeriod,
+      atrMultiplier: row.atrMultiplier ?? DEFAULT_SIGNAL_SETTINGS.atrMultiplier,
+      adxFilterEnabled: row.adxFilterEnabled ?? DEFAULT_SIGNAL_SETTINGS.adxFilterEnabled,
+      adxPeriod: row.adxPeriod ?? DEFAULT_SIGNAL_SETTINGS.adxPeriod,
+      adxThreshold: row.adxThreshold ?? DEFAULT_SIGNAL_SETTINGS.adxThreshold,
     };
   }
 
   // ── Portfolio available cash ─────────────────────────────────────────────
-  app.patch(api.portfolios.updateCash.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+  app.patch(api.portfolios.updateCash.path, isAuthenticated, requireSignalsAccess, async (req: any, res) => {
     try {
       const id = Number(req.params.id);
       const portfolio = await verifyPortfolioOwnership(req.user.claims.sub, id);
@@ -1212,7 +1247,7 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
   });
 
   // ── Portfolio signal-monitoring assignment (which portfolios the Signals feature watches) ──
-  app.patch(api.portfolios.updateMonitoring.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+  app.patch(api.portfolios.updateMonitoring.path, isAuthenticated, requireSignalsAccess, async (req: any, res) => {
     try {
       const id = Number(req.params.id);
       const portfolio = await verifyPortfolioOwnership(req.user.claims.sub, id);
@@ -1229,11 +1264,27 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
   });
 
   // ── Watchlist CRUD ────────────────────────────────────────────────────────
-  app.get(api.watchlist.list.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+  app.get(api.watchlist.list.path, isAuthenticated, requireSignalsAccess, async (req: any, res) => {
     res.json(await storage.getWatchlist(req.user.claims.sub));
   });
-  app.post(api.watchlist.create.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+  app.post(api.watchlist.create.path, isAuthenticated, requireSignalsAccess, async (req: any, res) => {
     try {
+      const tier = await getSignalsTier(req.fullUser);
+      const limit = SIGNALS_TIER_LIMITS[tier].watchlistLimit;
+      if (limit !== null) {
+        const existing = await storage.getWatchlist(req.user.claims.sub);
+        const activeCount = existing.filter((w) => w.active).length;
+        if (activeCount >= limit) {
+          return res.status(403).json({
+            message: `Free accounts are limited to ${limit} watchlist symbols. Upgrade to Pro for unlimited watchlist tracking.`,
+            limitReached: "watchlist",
+            limit,
+            current: activeCount,
+            requiredTier: "pro",
+            upgradeUrl: "/pricing",
+          });
+        }
+      }
       const input = api.watchlist.create.input.parse({ ...req.body, symbol: String(req.body.symbol || "").toUpperCase() });
       const item = await storage.addWatchlistItem(req.user.claims.sub, input);
       res.status(201).json(item);
@@ -1241,7 +1292,7 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
       res.status(400).json({ message: e.message });
     }
   });
-  app.patch(api.watchlist.update.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+  app.patch(api.watchlist.update.path, isAuthenticated, requireSignalsAccess, async (req: any, res) => {
     try {
       const id = Number(req.params.id);
       const existing = await storage.getWatchlistItemById(id);
@@ -1260,7 +1311,7 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
       res.status(400).json({ message: e.message });
     }
   });
-  app.delete(api.watchlist.delete.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+  app.delete(api.watchlist.delete.path, isAuthenticated, requireSignalsAccess, async (req: any, res) => {
     try {
       const id = Number(req.params.id);
       const existing = await storage.getWatchlistItemById(id);
@@ -1273,11 +1324,16 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
   });
 
   // ── Signal settings (thresholds) ─────────────────────────────────────────
-  app.get(api.signals.settings.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+  app.get(api.signals.settings.path, isAuthenticated, requireSignalsAccess, async (req: any, res) => {
     const row = await storage.getSignalSettings(req.user.claims.sub);
-    res.json(toSettingsWithDefaults(row));
+    const tier = await getSignalsTier(req.fullUser);
+    res.json({
+      ...toSettingsWithDefaults(row),
+      signalsTier: tier,
+      watchlistLimit: SIGNALS_TIER_LIMITS[tier].watchlistLimit,
+    });
   });
-  app.patch(api.signals.updateSettings.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+  app.patch(api.signals.updateSettings.path, isAuthenticated, requireSignalsAccess, async (req: any, res) => {
     try {
       const input = api.signals.updateSettings.input.parse(req.body);
       const updated = await storage.upsertSignalSettings(req.user.claims.sub, input);
@@ -1288,7 +1344,7 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
   });
 
   // ── Recommendations (BUY candidates from the watchlist, ranked + cash-allocated) ──
-  app.get(api.signals.recommendations.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+  app.get(api.signals.recommendations.path, isAuthenticated, requireSignalsAccess, async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
       const [watchlist, userPortfolios, settingsRow] = await Promise.all([
@@ -1296,7 +1352,8 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
         storage.getPortfolios(userId),
         storage.getSignalSettings(userId),
       ]);
-      const settings = toSettingsWithDefaults(settingsRow);
+      const tier = await getSignalsTier(req.fullUser);
+      const settings = applyTierCaps(toSettingsWithDefaults(settingsRow), tier);
       const activeItems = watchlist.filter((w) => w.active);
       // Only portfolios explicitly assigned to be monitored contribute cash toward buy allocations.
       const monitoredPortfolios = userPortfolios.filter((p) => (p as any).monitorSignals);
@@ -1306,10 +1363,9 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
       for (const item of activeItems) {
         const quote = await getStockQuote(item.symbol);
         if (!quote) continue;
-        const closes = await getHistoricalCloses(item.symbol);
-        if (!closes) continue;
-        const closeValues = closes.map((c) => c.close);
-        const indicators = computeIndicators(closeValues, quote.price, settings);
+        const bars = await getHistoricalBars(item.symbol);
+        if (!bars) continue;
+        const indicators = computeIndicators(bars, quote.price, settings);
         const targetBuyPrice = item.targetBuyPrice ? Number(item.targetBuyPrice) : null;
         const flags = evaluateCandidateSignals(indicators, settings, targetBuyPrice);
         evaluated.push({ symbol: item.symbol, price: quote.price, flags, indicators, targetBuyPrice });
@@ -1319,6 +1375,7 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
       res.json({
         availableCash: totalAvailableCash,
         monitoredPortfolioCount: monitoredPortfolios.length,
+        signalsTier: tier,
         candidates: evaluated.map((e) => ({
           symbol: e.symbol,
           price: e.price,
@@ -1334,7 +1391,7 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
   });
 
   // ── Holding signals (SELL/trim/stop-loss flags on what you already own) ──
-  app.get(api.signals.holdingSignals.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+  app.get(api.signals.holdingSignals.path, isAuthenticated, requireSignalsAccess, async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
       const [userPortfolios, watchlist, settingsRow] = await Promise.all([
@@ -1342,7 +1399,8 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
         storage.getWatchlist(userId),
         storage.getSignalSettings(userId),
       ]);
-      const settings = toSettingsWithDefaults(settingsRow);
+      const tier = await getSignalsTier(req.fullUser);
+      const settings = applyTierCaps(toSettingsWithDefaults(settingsRow), tier);
       const watchlistBySymbol = new Map(watchlist.map((w) => [w.symbol, w]));
 
       // Only scan holdings in portfolios the user has explicitly assigned to be monitored.
@@ -1352,11 +1410,10 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
       for (const p of monitoredPortfolios) {
         const holdings = await storage.getHoldings(p.id);
         for (const h of holdings) {
-          const closes = await getHistoricalCloses(h.symbol);
+          const bars = await getHistoricalBars(h.symbol);
           const currentPrice = Number(h.currentPrice);
-          if (!closes || !currentPrice) continue;
-          const closeValues = closes.map((c) => c.close);
-          const indicators = computeIndicators(closeValues, currentPrice, settings);
+          if (!bars || !currentPrice) continue;
+          const indicators = computeIndicators(bars, currentPrice, settings);
           const wl = watchlistBySymbol.get(h.symbol);
           const targetSellPrice = wl?.targetSellPrice ? Number(wl.targetSellPrice) : null;
           const flags = evaluateHoldingSignals(indicators, settings, Number(h.costBasis), targetSellPrice);
@@ -1376,6 +1433,7 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
       res.json({
         holdings: results,
         monitoredPortfolioCount: monitoredPortfolios.length,
+        signalsTier: tier,
         disclaimer: "Educational, rule-based technical signals only — not financial advice or a recommendation to sell any security. Verify independently before acting.",
       });
     } catch (e: any) {
@@ -1384,10 +1442,10 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
   });
 
   // ── Notification center ──────────────────────────────────────────────────
-  app.get(api.signals.alerts.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+  app.get(api.signals.alerts.path, isAuthenticated, requireSignalsAccess, async (req: any, res) => {
     res.json(await storage.getSignalAlerts(req.user.claims.sub));
   });
-  app.patch(api.signals.markAlertRead.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+  app.patch(api.signals.markAlertRead.path, isAuthenticated, requireSignalsAccess, async (req: any, res) => {
     try {
       const id = Number(req.params.id);
       await storage.markSignalAlertRead(id);
@@ -1396,7 +1454,7 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
       res.status(400).json({ message: e.message });
     }
   });
-  app.post(api.signals.markAllAlertsRead.path, isAuthenticated, requireAdmin, async (req: any, res) => {
+  app.post(api.signals.markAllAlertsRead.path, isAuthenticated, requireSignalsAccess, async (req: any, res) => {
     await storage.markAllSignalAlertsRead(req.user.claims.sub);
     res.json({ ok: true });
   });
