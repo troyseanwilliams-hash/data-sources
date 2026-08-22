@@ -1,0 +1,54 @@
+Annual Two-Way Suite Billing
+What & Why
+Add standalone yearly billing to AIPodSync and launch AISync Suite subscriptions that can be started from either AIPodSync or AIBeatSync. Customers should see one Suite subscription, manage it from either product, and receive separate recurring credit balances in both studios without duplicate billing or unsafe email-only account matching.
+
+Use these approved prices and annual allowances:
+
+AIPodSync Creator: $12/month for 200 credits or $120/year for 2,400 credits
+AIPodSync Studio / Network: $39/month for 800 credits or $390/year for 9,600 credits
+Suite Creator: $29/month or $290/year; AIBeatSync Starter credits plus AIPodSync Creator credits
+Suite Pro: $75/month or $750/year; AIBeatSync Pro credits plus AIPodSync Studio credits
+Suite Studio: $105/month or $1,050/year; AIBeatSync Studio credits plus AIPodSync Studio credits
+Done looks like
+AIPodSync Pricing offers monthly and yearly Creator and Studio / Network plans, with yearly savings calculated from the real prices
+AIPodSync annual subscriptions grant the full annual credit allowance when purchased and on each paid annual renewal
+Both products show the same three Suite plans with monthly and yearly choices
+A signed-in customer can start Suite checkout from either product and return to the product where checkout started
+Every Suite payment grants the correct AIBeatSync allowance and AIPodSync allowance into separate product balances
+Suite renewals, upgrades, downgrades, cancellations, refunds, failed payments, and billing-portal actions stay synchronized across both products
+The Suite requires a verified account link between the two products; an email address alone never links or grants another account
+Replayed Stripe webhooks and retried cross-product requests cannot double-grant credits or create two active Suite subscriptions
+Existing individual subscribers receive a clear, explicit switch path that prevents overlapping subscriptions and duplicate credits
+Development and production Stripe catalogs contain matching active lookup keys, prices, credit metadata, and webhook coverage
+Out of scope
+Combining both products into one spendable credit wallet
+Transferring credits between products
+Automatically linking accounts only because their email addresses match
+Changing existing top-up prices, usage costs, or free-trial allowances
+Automatically refunding historical periods where a customer previously held two separate subscriptions
+Steps
+Add AIPodSync annual billing -- Add annual Creator and Studio / Network catalog entries, Stripe prices, checkout support, pricing controls, savings messaging, and annual renewal grants while preserving AIPodSync's existing non-expiring credit behavior.
+Establish one Suite billing authority -- Create one shared Suite product catalog and one authoritative subscription/webhook coordinator while allowing both product UIs to originate checkout. Record the checkout origin so success, cancellation, and billing-management flows return to the correct product.
+Build verified cross-product account linking -- Require an authenticated AIPodSync account with a claimed wallet and an authenticated AIBeatSync account, then link them through short-lived signed handoffs with explicit confirmation. Persist both product account identifiers and reject email-only or ambiguous matches.
+Add Suite selection to both products -- Replace the current two-subscription Suite messaging with the approved monthly/yearly Suite cards, benefit and savings details, account-linking state, migration warnings, and checkout actions in both products.
+Deliver retry-safe entitlements -- On paid Suite events, update the billing authority locally and enqueue a durable, authenticated grant for the other product. Give every external grant and subscription-state update a stable idempotency key so webhook replay, network timeout, and worker retry are safe.
+Synchronize the subscription lifecycle -- Propagate renewal, plan change, cancellation, refund, and payment-failure state to both products, and route billing-portal actions through the subscription's billing authority regardless of which product the customer is using.
+Protect existing subscribers -- Detect active direct subscriptions in either product before Suite checkout, show the exact consequence of switching, and require an explicit conversion path that cannot leave two paid subscriptions or two plan-credit grants active.
+Provision and verify both environments -- Create and validate matching development and production Stripe products/prices, register secured cross-product service credentials through environment secrets, and test monthly/yearly checkout from both origins plus webhook replay, delivery retry, account-link rejection, renewal, plan changes, cancellation, and failed payment.
+Critical architecture constraint: checkout may begin in either product, but each customer must have exactly one authoritative Suite subscription and each Stripe event must have exactly one coordinator. Do not let both applications independently create or process parallel Suite subscriptions.
+
+Relevant files
+AIBeatSync repository
+artifacts/api-server/src/routes/billing.ts
+artifacts/api-server/src/lib/webhookHandlers.ts
+artifacts/beatvision/src/pages/pricing.tsx
+artifacts/beatvision/src/pages/suite.tsx
+lib/db/src/schema/auth.ts
+lib/db/src/schema/beatvision.ts
+AIPodSync repository
+artifacts/api-server/src/routes/billing.ts
+artifacts/api-server/src/lib/webhookHandlers.ts
+artifacts/aipodsync/src/pages/Pricing.tsx
+artifacts/aipodsync/src/pages/Suite.tsx
+lib/db/src/schema/aipodsync.ts
+lib/db/src/schema/auth.ts
