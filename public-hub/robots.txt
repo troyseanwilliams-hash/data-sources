@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /login
+Disallow: /register
+Disallow: /welcome
+Disallow: /intake
+Sitemap: https://glidepathway.com/sitemap.xml
