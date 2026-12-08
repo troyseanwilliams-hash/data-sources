@@ -154,9 +154,12 @@ export default function Dashboard() {
   const adjustedRetirementExpenses = inflatedExpensesAtRetirement + healthcareAtRetirement;
 
   // SS active at retirement date (respects start ages)
-  const ssAtRetirement = (targetAge >= userSSStartAge ? yourSS : 0) + (spouseSSStartAge !== null && targetAge >= spouseSSStartAge ? spouseSS : 0);
+  // SS is entered in today's dollars (the glidepath below inflates it from year 0), so the retirement-date
+  // figure must be inflated too, or it is compared against inflated expenses unadjusted.
+  const ssInflator = Math.pow(1 + inflationRate, yearsToRetire);
+  const ssAtRetirement = ((targetAge >= userSSStartAge ? yourSS : 0) + (spouseSSStartAge !== null && targetAge >= spouseSSStartAge ? spouseSS : 0)) * ssInflator;
   // Full SS once all benefits phase in (for "eventual" income display)
-  const ssFullyActive = yourSS + (spouseSSStartAge !== null ? spouseSS : 0);
+  const ssFullyActive = (yourSS + (spouseSSStartAge !== null ? spouseSS : 0)) * ssInflator;
 
   // ── Cash-buffer-first withdrawal sequencing ─────────────────────────────
   // The cash buffer is a bridge fund: it's spent down dollar-for-dollar (NOT at the

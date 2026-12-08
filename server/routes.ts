@@ -3,6 +3,10 @@ import type { Server } from "http";
 import { storage } from "./storage";
 import { db, pool } from "./db";
 import { api } from "@shared/routes";
+import {
+  projectNestEgg, ssBenefitAtAge, fraBenefitFromClaim, ssBreakevenAge, max401kContribution,
+  futureValueOfMonthly, monthlyContribForTarget, inflate, rmdStartAge, IRS_LIMITS,
+} from "@shared/retirementMath";
 import { z } from "zod";
 import { setupAuth, registerAuthRoutes, registerUserEndpoint } from "./replit_integrations/auth";
 import { registerChatRoutes } from "./replit_integrations/chat";
@@ -30,38 +34,7 @@ const aiClient = new OpenAI({
 // Mirrors the same math used in Dashboard.tsx so recommendations are
 // calibrated to the exact same projected numbers the user sees.
 
-function projectNestEgg(opts: {
-  currentSavings: number;
-  portfolioValue: number;
-  monthlyContrib: number;
-  annualReturn: number;
-  yearsToRetire: number;
-}): number {
-  const { currentSavings, portfolioValue, monthlyContrib, annualReturn, yearsToRetire } = opts;
-  let bal = portfolioValue + currentSavings;
-  for (let y = 0; y < yearsToRetire; y++) {
-    bal = bal * (1 + annualReturn) + monthlyContrib * 12;
-  }
-  return Math.max(0, bal);
-}
-
-// Social Security monthly benefit adjustment relative to FRA (age 67)
-function ssBenefitAtAge(fraMonthly: number, claimAge: number, fra = 67): number {
-  if (claimAge <= 62) return fraMonthly * 0.70;
-  if (claimAge >= 70) return fraMonthly * 1.24;
-  if (claimAge < fra) {
-    const monthsEarly = (fra - claimAge) * 12;
-    const reduction = monthsEarly <= 36 ? monthsEarly * (5 / 9) / 100 : (36 * (5 / 9) + (monthsEarly - 36) * (5 / 12)) / 100;
-    return fraMonthly * (1 - reduction);
-  }
-  const monthsLate = (claimAge - fra) * 12;
-  return fraMonthly * (1 + monthsLate * (2 / 3) / 100);
-}
-
-// IRS 401(k) limits by year
-const IRS_401K_LIMIT_2024 = 23000;
-const IRS_IRA_LIMIT_2024 = 7000;
-const IRS_CATCHUP_401K = 7500; // age 50+
+// Math lives in shared/retirementMath.ts (unit-tested; see tests/retirementMath.test.ts).
 
 // ─── Structured Recommendations Engine ───────────────────────────────────────
 // Generates prioritized, dollar-quantified recommendations calibrated to the
@@ -115,7 +88,7 @@ async function buildStructuredRecommendations(
   const inflatedExpenses = monthlyRetirementExpenses * Math.pow(1 + inflationRate, yearsToRetire);
   const healthcareAtRetirement = targetAge < medicareAge ? healthcareCost : 0;
   const adjustedExpenses = inflatedExpenses + healthcareAtRetirement;
-  const ssAtRetirement = targetAge >= ssStartAge ? ssAmount : 0;
+  const ssAtRetirement = targetAge >= ssStartAge ? inflate(ssAmount, inflationRate, yearsToRetire) : 0; // SS is entered in today's dollars
 
   // Retirement Cash Buffer — liquid lump sum, part of the withdrawable nest egg
   // (same treatment as Dashboard.tsx's totalCapitalAtRetirement/taxableBase).
@@ -159,7 +132,7 @@ async function buildStructuredRecommendations(
   }
 
   // ── REC 2: 401(k) Max Contribution Gap ──────────────────────────────────
-  const irsLimit = currentAge >= 50 ? IRS_401K_LIMIT_2024 + IRS_CATCHUP_401K : IRS_401K_LIMIT_2024;
+  const irsLimit = max401kContribution(currentAge);
   const irsMonthly = irsLimit / 12;
   const contribGap = irsMonthly - monthlyContrib;
   if (contribGap > 50 && yearsToRetire > 2) {
@@ -171,9 +144,9 @@ async function buildStructuredRecommendations(
       priority: "high",
       category: "Tax savings · Contributions",
       title: `Increase 401(k) to IRS maximum — $${Math.round(contribGap).toLocaleString()}/mo gap`,
-      subtitle: `Current: $${monthlyContrib.toLocaleString()}/mo · IRS limit: $${Math.round(irsMonthly).toLocaleString()}/mo (${currentAge >= 50 ? "includes catch-up" : "2024 limit"})`,
+      subtitle: `Current: $${monthlyContrib.toLocaleString()}/mo · IRS limit: $${Math.round(irsMonthly).toLocaleString()}/mo (${currentAge >= 50 ? "includes catch-up" : `${IRS_LIMITS.year} limit`})`,
       impact: `+$${Math.round(nestEggDiff).toLocaleString()} projected at retirement`,
-      body: `Your monthly retirement contribution of $${monthlyContrib.toLocaleString()} falls $${Math.round(contribGap).toLocaleString()}/month short of the ${currentAge >= 50 ? "catch-up-eligible " : ""}IRS 401(k) limit. Based on your ${yearsToRetire}-year runway and ${(annualReturn * 100).toFixed(1)}% expected return, closing this gap adds approximately $${Math.round(nestEggDiff).toLocaleString()} to your projected nest egg at retirement.\n\nAt your ${(effectiveTaxRate * 100).toFixed(0)}% effective tax rate, maxing the 401(k) also reduces your annual tax bill by roughly $${Math.round(annualTaxSavings).toLocaleString()}/year — making this one of the highest-leverage changes available during the accumulation phase.`,
+      body: `Your monthly retirement contribution of $${monthlyContrib.toLocaleString()} falls $${Math.round(contribGap).toLocaleString()}/month short of the ${currentAge >= 50 ? "catch-up-eligible " : ""}${IRS_LIMITS.year} IRS 401(k) limit. Based on your ${yearsToRetire}-year runway and ${(annualReturn * 100).toFixed(1)}% expected return, closing this gap adds approximately $${Math.round(nestEggDiff).toLocaleString()} to your projected nest egg at retirement.\n\nAt your ${(effectiveTaxRate * 100).toFixed(0)}% effective tax rate, maxing the 401(k) also reduces your annual tax bill by roughly $${Math.round(annualTaxSavings).toLocaleString()}/year — making this one of the highest-leverage changes available during the accumulation phase.`,
       numbers: [
         { label: "Monthly gap", value: `$${Math.round(contribGap).toLocaleString()}/mo`, highlight: true },
         { label: "Nest egg gain", value: `+$${Math.round(nestEggDiff).toLocaleString()}`, highlight: true },
@@ -185,10 +158,11 @@ async function buildStructuredRecommendations(
 
   // ── REC 3: Social Security Timing ───────────────────────────────────────
   if (ssAmount > 0 && ssStartAge < 70) {
-    const fraMonthly = ssAmount;
+    // The benefit entered applies at the user's claim age, not at FRA. Back out the FRA benefit first.
+    const fraMonthly = fraBenefitFromClaim(ssAmount, ssStartAge);
     const atAge70 = ssBenefitAtAge(fraMonthly, 70);
     const monthlDiff = atAge70 - ssAmount;
-    const breakeven = ssStartAge + Math.round((ssAmount * (70 - ssStartAge) * 12) / (monthlDiff * 12));
+    const breakeven = Math.round(ssBreakevenAge(ssAmount, ssStartAge, atAge70, 70) ?? 70);
     recs.push({
       id: "ss-delay",
       priority: "high",
@@ -196,7 +170,7 @@ async function buildStructuredRecommendations(
       title: `Delay Social Security to 70 — +$${Math.round(monthlDiff).toLocaleString()}/month`,
       subtitle: `Current plan: start at ${ssStartAge} ($${ssAmount.toLocaleString()}/mo) · At 70: $${Math.round(atAge70).toLocaleString()}/mo`,
       impact: `+$${Math.round(monthlDiff).toLocaleString()}/mo lifetime benefit`,
-      body: `Your profile shows Social Security beginning at age ${ssStartAge} with $${ssAmount.toLocaleString()}/month. Each year of delay past FRA adds approximately 8% to your benefit. Delaying to age 70 increases this to $${Math.round(atAge70).toLocaleString()}/month — a ${Math.round(((atAge70 / ssAmount) - 1) * 100)}% increase.\n\nBreak-even vs. current plan: approximately age ${breakeven}. With average life expectancy for your cohort in the mid-80s, delaying is often favorable — especially as a longevity hedge and inflation-protected income floor. This profile suggests bridging the gap with portfolio withdrawals from ${ssStartAge}–70 may increase lifetime income.`,
+      body: `Your profile shows Social Security beginning at age ${ssStartAge} with $${ssAmount.toLocaleString()}/month. Each year of delay past full retirement age (67) adds about 8% to your benefit, up to age 70. Delaying to age 70 increases this to $${Math.round(atAge70).toLocaleString()}/month — a ${Math.round(((atAge70 / ssAmount) - 1) * 100)}% increase.\n\nBreak-even vs. current plan: approximately age ${breakeven}. With average life expectancy for your cohort in the mid-80s, delaying is often favorable — especially as a longevity hedge and inflation-protected income floor. This profile suggests bridging the gap with portfolio withdrawals from ${ssStartAge}–70 may increase lifetime income.`,
       numbers: [
         { label: `At ${ssStartAge} (current plan)`, value: `$${ssAmount.toLocaleString()}/mo` },
         { label: "At FRA (67)", value: `$${Math.round(ssBenefitAtAge(fraMonthly, 67)).toLocaleString()}/mo` },
@@ -211,8 +185,9 @@ async function buildStructuredRecommendations(
   const rothTotal = portfolioBreakdown["roth"] || 0;
   const preTaxPct = (preTaxTotal + rothTotal) > 0 ? preTaxTotal / (preTaxTotal + rothTotal) : 0;
   if (preTaxPct > 0.6 && yearsToRetire <= 25 && yearsToRetire > 0) {
-    const rmdAge = 73;
-    const rmdEstimate = (preTaxTotal * Math.pow(1 + annualReturn, yearsToRetire)) / 26.5;
+    const rmdAge = rmdStartAge(new Date().getFullYear() - currentAge);
+    const rmdDivisor = rmdAge >= 75 ? 24.6 : 26.5; // IRS Uniform Lifetime Table
+    const rmdEstimate = (preTaxTotal * Math.pow(1 + annualReturn, Math.max(0, rmdAge - currentAge))) / rmdDivisor;
     const conversionWindow = Math.max(0, rmdAge - targetAge);
     recs.push({
       id: "roth-conversion",
@@ -224,7 +199,7 @@ async function buildStructuredRecommendations(
       body: `Your portfolio is ${Math.round(preTaxPct * 100)}% pre-tax (traditional 401k/IRA). At age ${rmdAge}, Required Minimum Distributions will force taxable withdrawals of approximately $${Math.round(rmdEstimate).toLocaleString()}/year — potentially pushing you into a higher bracket.\n\nThe window between your retirement (${targetAge}) and RMD start (${rmdAge}) offers ${conversionWindow} years to convert pre-tax dollars to Roth at potentially lower rates. One approach: convert up to the top of your current bracket annually. This reduces future RMDs, provides tax-free income in later years, and is especially valuable as a legacy planning tool${legacyGoal > 0 ? ` given your $${legacyGoal.toLocaleString()} legacy goal` : ""}.`,
       numbers: [
         { label: "Pre-tax balance", value: `$${Math.round(preTaxTotal).toLocaleString()}` },
-        { label: "Est. RMD at 73", value: `~$${Math.round(rmdEstimate).toLocaleString()}/yr`, highlight: true },
+        { label: `Est. RMD at ${rmdAge}`, value: `~$${Math.round(rmdEstimate).toLocaleString()}/yr`, highlight: true },
         { label: "Conversion window", value: `${conversionWindow} years` },
       ],
       action: "Model Roth conversion scenarios in the What-If panel.",
@@ -257,7 +232,8 @@ async function buildStructuredRecommendations(
   if (highRateDebts.length > 0) {
     const totalHighRateDebt = highRateDebts.reduce((s, d) => s + Number(d.amount), 0);
     const annualInterest = highRateDebts.reduce((s, d) => s + Number(d.amount) * (Number(d.interestRate) / 100), 0);
-    const opportunityCost = projectNestEgg({ currentSavings: totalHighRateDebt, portfolioValue: 0, monthlyContrib: 0, annualReturn, yearsToRetire }) - totalHighRateDebt;
+    const freedMonthly = highRateDebts.reduce((s, d) => s + Number(d.minimumPayment || 0), 0);
+    const opportunityCost = futureValueOfMonthly(freedMonthly, annualReturn, yearsToRetire);
     recs.push({
       id: "high-rate-debt",
       priority: "high",
@@ -265,7 +241,7 @@ async function buildStructuredRecommendations(
       title: `${highRateDebts.length} high-interest debt${highRateDebts.length > 1 ? "s" : ""} above 7% — pay before investing`,
       subtitle: `${highRateDebts.map(d => d.name).join(", ")} · $${Math.round(totalHighRateDebt).toLocaleString()} total`,
       impact: `$${Math.round(annualInterest).toLocaleString()}/yr in guaranteed interest cost`,
-      body: `${highRateDebts.map(d => `${d.name} at ${d.interestRate}%`).join(" and ")} ${highRateDebts.length > 1 ? "carry" : "carries"} interest rates above 7% — higher than your assumed ${(annualReturn * 100).toFixed(1)}% investment return. Paying these off first is mathematically equivalent to a guaranteed ${highRateDebts[0].interestRate}%+ return on that capital.\n\nYour $${Math.round(totalHighRateDebt).toLocaleString()} in high-rate debt generates ~$${Math.round(annualInterest).toLocaleString()}/year in interest charges. Once eliminated, redirecting those minimum payments to retirement contributions over ${yearsToRetire} years at ${(annualReturn * 100).toFixed(1)}% could add ~$${Math.round(opportunityCost / 5).toLocaleString()} to your nest egg.`,
+      body: `${highRateDebts.map(d => `${d.name} at ${d.interestRate}%`).join(" and ")} ${highRateDebts.length > 1 ? "carry" : "carries"} interest rates above 7% — higher than your assumed ${(annualReturn * 100).toFixed(1)}% investment return. Paying these off first is mathematically equivalent to a guaranteed ${highRateDebts[0].interestRate}%+ return on that capital.\n\nYour $${Math.round(totalHighRateDebt).toLocaleString()} in high-rate debt generates ~$${Math.round(annualInterest).toLocaleString()}/year in interest charges. Once eliminated, redirecting those minimum payments to retirement contributions over ${yearsToRetire} years at ${(annualReturn * 100).toFixed(1)}% could add ~$${Math.round(opportunityCost).toLocaleString()} to your nest egg (assuming the freed-up minimum payments are invested).`,
       numbers: [
         { label: "High-rate debt total", value: `$${Math.round(totalHighRateDebt).toLocaleString()}` },
         { label: "Annual interest cost", value: `$${Math.round(annualInterest).toLocaleString()}/yr`, highlight: true },
@@ -280,9 +256,7 @@ async function buildStructuredRecommendations(
   if (coverageRatio < 0.85) {
     const shortfall = adjustedExpenses - totalRetirementIncome;
     const additionalNestEggNeeded = (shortfall / withdrawalRate) * 12;
-    const additionalMonthlyNeeded = additionalNestEggNeeded > 0
-      ? additionalNestEggNeeded / (((Math.pow(1 + annualReturn, yearsToRetire) - 1) / annualReturn) * 12)
-      : 0;
+    const additionalMonthlyNeeded = monthlyContribForTarget(additionalNestEggNeeded, annualReturn, yearsToRetire);
     recs.push({
       id: "income-shortfall",
       priority: coverageRatio < 0.7 ? "critical" : "high",
@@ -637,7 +611,7 @@ export async function registerRoutes(
       const inflatedExpenses = monthlyRetirementExpenses * Math.pow(1 + inflationRate, yearsToRetire);
       const healthcareAtRetirement = targetAge < medicareAge ? healthcareCost : 0;
       const adjustedExpenses = inflatedExpenses + healthcareAtRetirement;
-      const ssAtRetirement = targetAge >= ssStartAge ? ssAmount : 0;
+      const ssAtRetirement = targetAge >= ssStartAge ? inflate(ssAmount, inflationRate, yearsToRetire) : 0; // SS is entered in today's dollars
 
       // Retirement Cash Buffer — part of the withdrawable nest egg (mirrors Dashboard.tsx)
       const cashBuffer = Number(intake?.monthlySavingsRate || 0);
