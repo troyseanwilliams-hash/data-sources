@@ -3,6 +3,8 @@ Allow: /
 Disallow: /api/
 Disallow: /login
 Disallow: /register
+Disallow: /forgot-password
+Disallow: /reset-password
 Disallow: /welcome
 Disallow: /intake
 Sitemap: https://glidepathway.com/sitemap.xml

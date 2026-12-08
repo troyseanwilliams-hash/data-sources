@@ -1,5 +1,5 @@
 /**
- * Email notifications for signal alerts, via plain SMTP (nodemailer).
+ * Outgoing email (signal alerts, password resets) via plain SMTP (nodemailer).
  *
  * Required env vars (set these as secrets in Replit / your deploy environment —
  * they are NOT included in this repo, and email sending is silently skipped if
@@ -9,6 +9,12 @@
  *   SMTP_USER      SMTP auth username
  *   SMTP_PASS      SMTP auth password / API key
  *   SMTP_FROM      "GlidePathway Signals <alerts@yourdomain.com>" (defaults to SMTP_USER)
+ *   EMAIL_FROM     optional sender for account email such as password resets,
+ *                  e.g. "GlidePathway <no-reply@glidepathway.com>" (defaults to SMTP_FROM)
+ *
+ * With Resend: SMTP_HOST=smtp.resend.com, SMTP_PORT=465, SMTP_USER=resend,
+ * SMTP_PASS=<Resend API key>. SMTP_FROM / EMAIL_FROM must use a domain verified in
+ * Resend (e.g. glidepathway.com), because SMTP_USER ("resend") is not an address.
  *
  * Any SMTP-compatible provider works — Gmail (with an app password), SendGrid,
  * Resend, Postmark, Mailgun, etc. all expose an SMTP endpoint.
@@ -25,7 +31,7 @@ function getTransporter() {
   if (!SMTP_HOST || !SMTP_PORT || !SMTP_USER || !SMTP_PASS) {
     if (!warnedMissingConfig) {
       console.warn(
-        "[email] SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASS not fully set — signal alert emails will be skipped (in-app notifications still work)."
+        "[email] SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASS not fully set — emails (signal alerts, password resets) will be skipped."
       );
       warnedMissingConfig = true;
     }
@@ -81,6 +87,32 @@ export async function sendSignalAlertEmail(payload: SignalEmailPayload): Promise
     return true;
   } catch (err) {
     console.error(`[email] Failed to send signal alert to ${payload.to}:`, err);
+    return false;
+  }
+}
+
+export interface EmailMessage {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
+/** True when SMTP is configured, so callers can tell users whether email will arrive. */
+export function isEmailConfigured(): boolean {
+  return getTransporter() !== null;
+}
+
+/** Sends an account email (e.g. password reset). Returns false if not configured or the send fails. */
+export async function sendEmail(message: EmailMessage): Promise<boolean> {
+  const t = getTransporter();
+  if (!t) return false;
+  try {
+    const from = process.env.EMAIL_FROM || process.env.SMTP_FROM || process.env.SMTP_USER;
+    await t.sendMail({ from, ...message });
+    return true;
+  } catch (err) {
+    console.error(`[email] Failed to send "${message.subject}":`, err);
     return false;
   }
 }

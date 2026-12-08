@@ -57,22 +57,22 @@ export async function setupAuth(app: Express) {
   app.post("/api/auth/login", async (req, res) => {
     try {
       const { email, password } = req.body;
-      console.log("[login] attempt:", { email: email || "(empty)", passwordLength: password?.length || 0, bodyKeys: Object.keys(req.body) });
       if (!email || !password) {
         return res.status(400).json({ message: "Email and password are required" });
       }
 
       const trimmedEmail = email.trim();
-      const trimmedPassword = password.trim();
 
       const user = await authStorage.getUserByEmail(trimmedEmail);
-      console.log("[login] lookup result:", { found: !!user, hasPassword: !!user?.password, userId: user?.id });
       if (!user || !user.password) {
         return res.status(401).json({ message: "Invalid email or password" });
       }
 
-      const valid = await authStorage.verifyPassword(trimmedPassword, user.password);
-      console.log("[login] password check:", { valid, inputLen: trimmedPassword.length, hashLen: user.password.length });
+      // Registration stores the password exactly as typed, so check it as typed first.
+      // The trimmed check keeps working for anyone who signed in with the old trimming behavior.
+      const valid =
+        (await authStorage.verifyPassword(password, user.password)) ||
+        (password !== password.trim() && (await authStorage.verifyPassword(password.trim(), user.password)));
       if (!valid) {
         return res.status(401).json({ message: "Invalid email or password" });
       }

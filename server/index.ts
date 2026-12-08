@@ -24,6 +24,7 @@ async function handleStripeEvent(event: any) {
 
       // Resolve tier from the first subscription item's product metadata
       let tier: string | null = null;
+      let otherApp = false;
       try {
         const { getUncachableStripeClient } = await import("./stripeClient");
         const stripe = await getUncachableStripeClient();
@@ -32,11 +33,19 @@ async function handleStripeEvent(event: any) {
           if (priceId) {
             const price = await stripe.prices.retrieve(priceId, { expand: ["product"] });
             const product = price.product as any;
+            // Ignore products that belong to another site on the shared Stripe account.
+            const app = product?.metadata?.app?.trim().toLowerCase();
+            otherApp = !!app && app !== "glidepathway";
             tier = product?.metadata?.tier ?? null;
           }
         }
       } catch (err: any) {
         console.error("[stripe/webhook] failed to resolve tier:", err.message);
+      }
+
+      if (otherApp) {
+        log(`[stripe/webhook] ${event.type}: ignored (product belongs to another app)`, "stripe");
+        break;
       }
 
       const isActive = ["active", "trialing"].includes(sub.status);

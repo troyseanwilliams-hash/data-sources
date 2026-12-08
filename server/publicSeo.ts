@@ -10,6 +10,8 @@ export const KNOWN_CLIENT_ROUTES = [
   "/pricing",
   "/login",
   "/register",
+  "/forgot-password",
+  "/reset-password",
   "/welcome",
   "/intake",
   "/assets",

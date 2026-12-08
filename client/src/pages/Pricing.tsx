@@ -5,7 +5,7 @@ import {
   Sun, Moon, Lock, Unlock, ChevronDown, ChevronUp,
   TrendingUp, Bot, FileDown, Dices, SlidersHorizontal,
   Landmark, Users, HeartPulse, BarChart3, Briefcase,
-  Star, CheckCircle2, ArrowRight, Infinity, Clock, ExternalLink,
+  CheckCircle2, ArrowRight, Infinity, Clock, ExternalLink,
 } from "lucide-react";
 import logoIcon from "@assets/glidepathway-logo-icon.png";
 import { Badge } from "@/components/ui/badge";
@@ -118,16 +118,12 @@ function makeTiers(annual: boolean) {
   ];
 }
 
-const TESTIMONIALS = [
-  { quote: "The Monte Carlo simulation gave me real confidence that our plan would survive a market downturn.", author: "David R.", subtitle: "Retired at 59" },
-  { quote: "The tax withdrawal optimizer alone saved us from bumping into a higher bracket in our first year of retirement.", author: "Jennifer & Tom K.", subtitle: "5 years from retirement" },
-  { quote: "Finally a tool that accounts for both of our Social Security strategies and our staggered retirement dates.", author: "Maria L.", subtitle: "Pro member" },
-];
-
+// Factual product highlights. (Replaced placeholder member counts, ratings and
+// testimonials: only publish stats and reviews from real users.)
 const STATS = [
-  { value: "12,000+", label: "Members planning their retirement" },
-  { value: "$2.4B+", label: "In assets tracked" },
-  { value: "4.9★", label: "Average member rating" },
+  { value: "1,000", label: "Monte Carlo runs per simulation (Pro)" },
+  { value: "2027", label: "IRS contribution limits built in" },
+  { value: "7 days", label: "Free trial, no card needed" },
 ];
 
 function FeatureCell({ value }: { value: boolean | string }) {
@@ -165,13 +161,18 @@ function UpgradeCTA({ tierId, currentTier, label, className, trialUsed, annual }
           const data = await resp.json();
           if (data.url) { window.location.href = data.url; return; }
         }
-        // Fallback for dev/users without a Stripe customer (no subscription to cancel)
-        await fetch("/api/user/tier", {
+        // Fallback for dev/users without a Stripe customer (no subscription to cancel).
+        // PATCH /api/user/tier only exists outside production, so only report success when it worked.
+        const patch = await fetch("/api/user/tier", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
           body: JSON.stringify({ tier: tierId }),
         });
+        if (!patch.ok) {
+          alert("We couldn't change your plan automatically. Please email support@glidepathway.com and we'll take care of it.");
+          return;
+        }
         await queryClient.invalidateQueries({ queryKey: ["/api/user/tier"] });
         setDone(true);
         setTimeout(() => setDone(false), 2500);
@@ -597,21 +598,6 @@ export default function Pricing() {
               <p className="text-xs text-muted-foreground mt-1">{s.label}</p>
             </div>
           ))}
-        </div>
-
-        <div className="border border-border/30 rounded-2xl overflow-hidden mt-12">
-          <div className="grid grid-cols-1 md:grid-cols-3">
-            {TESTIMONIALS.map((t, i) => (
-              <div key={i} className={`p-6 ${i < TESTIMONIALS.length - 1 ? "border-b md:border-b-0 md:border-r border-border/30" : ""}`}>
-                <div className="flex gap-0.5 mb-3">{Array.from({length: 5}).map((_, s) => <Star key={s} size={12} className="text-amber-400 fill-current"/>)}</div>
-                <p className="text-sm text-foreground/90 leading-relaxed italic mb-3">"{t.quote}"</p>
-                <div>
-                  <p className="text-xs font-bold text-foreground">{t.author}</p>
-                  <p className="text-[10px] text-muted-foreground">{t.subtitle}</p>
-                </div>
-              </div>
-            ))}
-          </div>
         </div>
 
         <FAQ />

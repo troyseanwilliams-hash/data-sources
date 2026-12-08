@@ -107,7 +107,7 @@ export default function Register() {
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
                     required
-                    autoComplete="off"
+                    autoComplete="given-name"
                     className="w-full px-4 py-3 rounded-xl bg-muted/50 border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
                     placeholder="First"
                     data-testid="input-register-first-name"
@@ -121,7 +121,7 @@ export default function Register() {
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
                     required
-                    autoComplete="off"
+                    autoComplete="family-name"
                     className="w-full px-4 py-3 rounded-xl bg-muted/50 border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
                     placeholder="Last"
                     data-testid="input-register-last-name"
@@ -137,7 +137,7 @@ export default function Register() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
-                  autoComplete="off"
+                  autoComplete="email"
                   className="w-full px-4 py-3 rounded-xl bg-muted/50 border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
                   placeholder="you@example.com"
                   data-testid="input-register-email"
@@ -154,7 +154,7 @@ export default function Register() {
                     onChange={(e) => setPassword(e.target.value)}
                     required
                     minLength={8}
-                    autoComplete="off"
+                    autoComplete="new-password"
                     className="w-full px-4 py-3 rounded-xl bg-muted/50 border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all pr-12"
                     placeholder="Min. 8 characters"
                     data-testid="input-register-password"
@@ -179,7 +179,7 @@ export default function Register() {
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   required
                   minLength={8}
-                  autoComplete="off"
+                  autoComplete="new-password"
                   className="w-full px-4 py-3 rounded-xl bg-muted/50 border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
                   placeholder="Re-enter your password"
                   data-testid="input-register-confirm-password"
@@ -195,6 +195,11 @@ export default function Register() {
                 {loading ? <Loader2 size={18} className="animate-spin" /> : null}
                 {loading ? "Creating account..." : "Create Account"}
               </button>
+              <p className="text-xs text-center text-muted-foreground" data-testid="text-register-legal">
+                By creating an account you agree to our{" "}
+                <a href="/terms.html" target="_blank" rel="noopener" className="text-primary hover:underline">Terms</a> and{" "}
+                <a href="/privacy.html" target="_blank" rel="noopener" className="text-primary hover:underline">Privacy Policy</a>.
+              </p>
             </form>
 
             <p className="mt-6 text-center text-sm text-muted-foreground">

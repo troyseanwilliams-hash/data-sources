@@ -18,6 +18,16 @@ import { pool } from "./db";
 import { isAuthenticated, authStorage } from "./replit_integrations/auth";
 import { getUncachableStripeClient } from "./stripeClient";
 
+/**
+ * True when a Stripe product belongs to GlidePathway. The Stripe account is shared
+ * with other sites, whose products carry metadata.app (e.g. "elitelineup").
+ * GlidePathway products either have no app tag or app = "glidepathway".
+ */
+export function isGlidePathwayProduct(metadata: Record<string, string> | null | undefined): boolean {
+  const app = metadata?.app?.trim().toLowerCase();
+  return !app || app === "glidepathway";
+}
+
 type Interval = "month" | "year";
 type AllowedTier = "plus" | "pro";
 
@@ -53,7 +63,7 @@ function resolvePriceIdFromTier(tier: AllowedTier, interval: Interval): string |
  * links. Prefers APP_DOMAIN or REPLIT_DOMAINS (platform-configured) over the
  * request Host header, which is attacker-controllable through ingress.
  */
-function getTrustedBaseUrl(req: Request): string {
+export function getTrustedBaseUrl(req: Request): string {
   // Support both deployment environments
   const configured =
     process.env.APP_DOMAIN?.trim() ||
@@ -76,8 +86,12 @@ export function registerStripeRoutes(app: Express) {
 
       // Fetch all active products with tier metadata
       const productsPage = await stripe.products.list({ active: true, limit: 100 });
+      // The Stripe account is shared with other sites (e.g. EliteLineup), so skip any
+      // product tagged for a different app.
       const tierProducts = productsPage.data.filter(
-        (p) => p.metadata?.tier === "plus" || p.metadata?.tier === "pro",
+        (p) =>
+          (p.metadata?.tier === "plus" || p.metadata?.tier === "pro") &&
+          isGlidePathwayProduct(p.metadata),
       );
 
       const result = await Promise.all(

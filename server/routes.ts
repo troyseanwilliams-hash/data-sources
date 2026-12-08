@@ -418,6 +418,9 @@ export async function registerRoutes(
   const { registerStripeRoutes } = await import("./stripeRoutes");
   registerStripeRoutes(app);
 
+  const { registerPasswordResetRoutes } = await import("./passwordReset");
+  await registerPasswordResetRoutes(app);
+
   // ── T001: Tier info endpoint ─────────────────────────────────────────────
   app.get("/api/user/tier", isAuthenticated, async (req: any, res) => {
     try {
@@ -483,7 +486,10 @@ export async function registerRoutes(
   // ── Intake Routes ────────────────────────────────────────────────────────
   app.get(api.intake.get.path, isAuthenticated, async (req: any, res) => {
     const form = await storage.getIntakeForm(req.user.claims.sub);
-    res.json(form);
+    // New users have no intake form yet. Send an explicit JSON null: res.json(undefined)
+    // sends an empty body, which the client cannot parse and which caused an endless
+    // refetch loop on /welcome for every new account.
+    res.json(form ?? null);
   });
 
   app.post(api.intake.submit.path, isAuthenticated, async (req: any, res) => {

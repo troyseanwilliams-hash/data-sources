@@ -93,7 +93,7 @@ export default function Login() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
-                  autoComplete="off"
+                  autoComplete="email"
                   autoCapitalize="off"
                   autoCorrect="off"
                   spellCheck={false}
@@ -104,7 +104,12 @@ export default function Login() {
               </div>
 
               <div>
-                <label htmlFor="password" className="block text-sm font-medium text-foreground mb-1.5">Password</label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="password" className="block text-sm font-medium text-foreground">Password</label>
+                  <Link href="/forgot-password" className="text-sm text-primary hover:underline" data-testid="link-forgot-password">
+                    Forgot password?
+                  </Link>
+                </div>
                 <div className="relative">
                   <input
                     id="password"
@@ -112,7 +117,7 @@ export default function Login() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
-                    autoComplete="off"
+                    autoComplete="current-password"
                     autoCapitalize="off"
                     autoCorrect="off"
                     spellCheck={false}

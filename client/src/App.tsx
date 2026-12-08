@@ -11,6 +11,8 @@ import { useIntake } from "@/hooks/use-finance";
 import Landing from "./pages/Landing";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
 import Welcome from "./pages/Welcome";
 import Intake from "./pages/Intake";
 import Dashboard from "./pages/Dashboard";
@@ -104,6 +106,14 @@ function Router() {
 
       <Route path="/register">
         {isAuthenticated ? <Redirect to="/" /> : <Register />}
+      </Route>
+
+      <Route path="/forgot-password">
+        {isAuthenticated ? <Redirect to="/" /> : <ForgotPassword />}
+      </Route>
+
+      <Route path="/reset-password">
+        <ResetPassword />
       </Route>
 
       <Route path="/welcome">

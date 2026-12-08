@@ -16,6 +16,8 @@ export const PRICING_SEO = {
 const PRIVATE_ROUTE_TITLES: Record<string, string> = {
   "/login": "Sign In | GlidePathway",
   "/register": "Create Account | GlidePathway",
+  "/forgot-password": "Forgot Password | GlidePathway",
+  "/reset-password": "Reset Password | GlidePathway",
   "/welcome": "Welcome | GlidePathway",
   "/intake": "Retirement Planner | GlidePathway",
   "/dashboard": "Dashboard | GlidePathway",

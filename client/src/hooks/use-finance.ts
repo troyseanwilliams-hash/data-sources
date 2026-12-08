@@ -9,7 +9,9 @@ async function fetchApi<T>(path: string, options?: RequestInit): Promise<T> {
     throw new Error(text || `HTTP error! status: ${res.status}`);
   }
   if (res.status === 204) return null as T;
-  return res.json();
+  // Tolerate an empty 200 body (treat it as null) instead of throwing a JSON parse error.
+  const text = await res.text();
+  return (text ? JSON.parse(text) : null) as T;
 }
 
 // --- Intake ---

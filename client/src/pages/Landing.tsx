@@ -284,7 +284,7 @@ export default function Landing() {
           <div className="max-w-4xl mx-auto">
             <div className="text-center mb-16">
               <h2 className="text-4xl font-display font-bold mb-4">Precision Retirement Strategy</h2>
-              <p className="text-muted-foreground text-lg">Built on the Trickle.so glidepath concept, we focus on the transition from wealth accumulation to sustainable income.</p>
+              <p className="text-muted-foreground text-lg">Built around the retirement glidepath: the shift from building wealth to turning it into sustainable income.</p>
             </div>
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-12 items-center text-left">
@@ -313,6 +313,47 @@ export default function Landing() {
           </div>
         </div>
       </section>
+
+      {/* Footer: links to the free calculators and the policy pages (served from public-hub) */}
+      <footer className="border-t border-border/40 py-10 relative z-10" data-testid="landing-footer">
+        <div className="container mx-auto px-6 grid grid-cols-2 md:grid-cols-4 gap-8 text-sm">
+          <div className="col-span-2 md:col-span-1">
+            <p className="font-display font-bold text-lg"><span className="text-primary">Glide</span><span className="text-orange-500">Pathway</span></p>
+            <p className="text-muted-foreground mt-2">Retirement planning and net worth tracking in one place.</p>
+          </div>
+          <div>
+            <p className="font-semibold text-foreground mb-3">Free calculators</p>
+            <ul className="space-y-2 text-muted-foreground">
+              <li><a href="/calculators/retirement-savings-calculator.html" className="hover:text-foreground">Retirement savings</a></li>
+              <li><a href="/calculators/retirement-withdrawal-calculator.html" className="hover:text-foreground">Safe withdrawal</a></li>
+              <li><a href="/calculators/compound-interest-calculator.html" className="hover:text-foreground">Compound interest</a></li>
+              <li><a href="/calculators/401k-match-calculator.html" className="hover:text-foreground">401(k) match</a></li>
+              <li><a href="/calculators/savings-goal-calculator.html" className="hover:text-foreground">Savings goal</a></li>
+            </ul>
+          </div>
+          <div>
+            <p className="font-semibold text-foreground mb-3">Product</p>
+            <ul className="space-y-2 text-muted-foreground">
+              <li><Link href="/pricing" className="hover:text-foreground">Pricing</Link></li>
+              <li><Link href="/register" className="hover:text-foreground">Create account</Link></li>
+              <li><Link href="/login" className="hover:text-foreground">Log in</Link></li>
+              <li><a href="/about.html" className="hover:text-foreground">About</a></li>
+              <li><a href="/contact.html" className="hover:text-foreground">Contact</a></li>
+            </ul>
+          </div>
+          <div>
+            <p className="font-semibold text-foreground mb-3">Legal</p>
+            <ul className="space-y-2 text-muted-foreground">
+              <li><a href="/privacy.html" className="hover:text-foreground">Privacy</a></li>
+              <li><a href="/terms.html" className="hover:text-foreground">Terms</a></li>
+              <li><a href="/disclaimer.html" className="hover:text-foreground">Disclaimer</a></li>
+            </ul>
+          </div>
+        </div>
+        <p className="container mx-auto px-6 mt-8 text-xs text-muted-foreground">
+          &copy; {new Date().getFullYear()} GlidePathway. Educational tools only, not financial, tax or legal advice.
+        </p>
+      </footer>
     </div>
   );
 }
