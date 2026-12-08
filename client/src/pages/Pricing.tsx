@@ -15,6 +15,7 @@ import { useTheme } from "@/components/ThemeProvider";
 import { useTier, type Tier, TIER_LABELS } from "@/hooks/use-tier";
 import { useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
+import { PRICING_FAQS as FAQS, PRICING_PLANS } from "@shared/pricingConfig";
 
 const FEATURES = [
   { label: "Portfolio tracking",                              free: "1 portfolio, 10 holdings", plus: "Unlimited", pro: "Unlimited", icon: <Briefcase size={14} /> },
@@ -37,13 +38,17 @@ const FEATURES = [
 const TIER_RANK: Record<string, number> = { free: 0, plus: 1, pro: 2 };
 
 function makeTiers(annual: boolean) {
-  const plusMonthly = annual ? 7 : 9;
-  const proMonthly  = annual ? 22 : 29;
+  const plusMonthly = annual
+    ? PRICING_PLANS.plus.annualEquivalent
+    : PRICING_PLANS.plus.monthlyPrice;
+  const proMonthly = annual
+    ? PRICING_PLANS.pro.annualEquivalent
+    : PRICING_PLANS.pro.monthlyPrice;
   return [
     {
-      id: "free",
-      name: "Free",
-      price: 0,
+      id: PRICING_PLANS.free.id,
+      name: PRICING_PLANS.free.name,
+      price: PRICING_PLANS.free.monthlyPrice,
       priceDisplay: "Free",
       period: "",
       annualNote: null as string | null,
@@ -123,15 +128,6 @@ const STATS = [
   { value: "12,000+", label: "Members planning their retirement" },
   { value: "$2.4B+", label: "In assets tracked" },
   { value: "4.9★", label: "Average member rating" },
-];
-
-const FAQS = [
-  { q: "Can I switch plans at any time?", a: "Yes — upgrade or downgrade any time. New features activate immediately on upgrade. On downgrade, access continues through the billing period." },
-  { q: "Is my financial data secure?", a: "All data is encrypted in transit and at rest. GlidePathway never sells your data or shares it with advertisers." },
-  { q: "What payment methods are accepted?", a: "All major credit and debit cards via Stripe. No contracts — cancel any time." },
-  { q: "Does the Free plan have limits?", a: "Free users get 1 portfolio with up to 10 holdings. AI features, advanced planning, and Pro tools require a paid plan." },
-  { q: "How accurate are the projections?", a: "Projections use your entered assumptions (return rate, inflation, contribution). Monte Carlo adds realistic volatility. All numbers are estimates — not guaranteed outcomes." },
-  { q: "Is this financial advice?", a: "No. GlidePathway is an educational planning tool. All projections and AI insights are informational only. Consult a licensed financial advisor for personalized guidance." },
 ];
 
 function FeatureCell({ value }: { value: boolean | string }) {
@@ -443,7 +439,7 @@ export default function Pricing() {
           </button>
           {isAuthenticated
             ? <Link href="/"><Button variant="outline" size="sm" data-testid="link-back-dashboard"><ArrowLeft size={14} className="mr-1.5"/>Dashboard</Button></Link>
-            : <a href="/api/login"><Button size="sm" data-testid="button-login-pricing">Sign In</Button></a>}
+            : <a href="/login"><Button size="sm" data-testid="button-login-pricing">Sign In</Button></a>}
         </div>
       </header>
 
@@ -624,9 +620,9 @@ export default function Pricing() {
           <p className="text-sm text-muted-foreground">
             Questions? <a href="mailto:support@glidepathway.com" className="text-primary font-medium hover:underline">support@glidepathway.com</a>
             {" · "}
-            <a href="#" className="text-muted-foreground hover:text-foreground">Privacy</a>
+            <a href="/privacy.html" className="text-muted-foreground hover:text-foreground">Privacy</a>
             {" · "}
-            <a href="#" className="text-muted-foreground hover:text-foreground">Terms</a>
+            <a href="/terms.html" className="text-muted-foreground hover:text-foreground">Terms</a>
           </p>
         </div>
 

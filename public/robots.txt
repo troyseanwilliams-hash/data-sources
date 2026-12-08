@@ -1,5 +1,8 @@
 User-agent: *
 Allow: /
 Disallow: /api/
-
-Sitemap: https://glidepathway.replit.app/sitemap.xml
+Disallow: /login
+Disallow: /register
+Disallow: /welcome
+Disallow: /intake
+Sitemap: https://glidepathway.com/sitemap.xml

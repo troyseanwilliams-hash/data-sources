@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Switch, Route, Redirect } from "wouter";
+import { Switch, Route, Redirect, useLocation } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -24,6 +24,7 @@ import Portfolio from "./pages/Portfolio";
 import Pricing from "./pages/Pricing";
 import Signals from "./pages/Signals";
 import NotFound from "./pages/not-found";
+import { useRouteSeo } from "./lib/useSeo";
 
 function LoadingSpinner() {
   return (
@@ -83,6 +84,9 @@ function AdminRoute({ component: Component }: { component: any }) {
 
 function Router() {
   const { isAuthenticated, isLoading } = useAuth();
+  const [location] = useLocation();
+  const pathname = location.split("?")[0].split("#")[0] || "/";
+  useRouteSeo(pathname, isAuthenticated || isLoading);
 
   if (isLoading) {
     return <LoadingSpinner />;
@@ -144,7 +148,7 @@ function Router() {
       </Route>
 
       <Route>
-        {isAuthenticated ? <NotFound /> : <Redirect to="/login" />}
+        <NotFound />
       </Route>
     </Switch>
   );

@@ -196,7 +196,7 @@ export default function Landing() {
             Log In
           </Link>
           <Link
-            href="/login"
+            href="/register"
             className="px-5 py-2.5 rounded-full text-sm font-semibold bg-primary text-primary-foreground shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30 hover:-translate-y-0.5 transition-all duration-200"
           >
             Get Started
@@ -225,9 +225,12 @@ export default function Landing() {
           transition={{ duration: 0.5, delay: 0.1 }}
           className="text-5xl md:text-7xl font-display font-extrabold text-foreground tracking-tight max-w-4xl leading-[1.1]"
         >
-          Find Your True <br/>
-          <span className="text-gradient">Pathway to Success</span>
+          Retirement planning and net worth tracking in one place
         </motion.h1>
+
+        <p className="mt-4 text-xl md:text-2xl font-display font-semibold text-gradient">
+          Find Your True Pathway to Success
+        </p>
 
         <motion.p 
           initial={{ opacity: 0, y: 20 }}
@@ -245,7 +248,7 @@ export default function Landing() {
           className="mt-10 flex flex-col sm:flex-row items-center gap-4"
         >
           <Link
-            href="/login"
+            href="/register"
             className="w-full sm:w-auto px-8 py-4 rounded-full text-base font-semibold bg-foreground text-background shadow-xl hover:bg-foreground/90 hover:scale-105 transition-all duration-300 flex items-center justify-center gap-2 group"
           >
             Start Your Journey
@@ -300,7 +303,12 @@ export default function Landing() {
                 </div>
               </div>
               
-              <RetirementIncomeChart />
+              <div>
+                <RetirementIncomeChart />
+                <p className="mt-2 text-center text-xs text-muted-foreground">
+                  Example projection with sample numbers
+                </p>
+              </div>
             </div>
           </div>
         </div>
