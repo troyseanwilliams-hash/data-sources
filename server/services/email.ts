@@ -64,8 +64,8 @@ const SIGNAL_LABELS: Record<string, string> = {
 };
 
 export async function sendSignalAlertEmail(payload: SignalEmailPayload): Promise<boolean> {
-  const t = getTransporter();
-  if (!t) return false;
+  const t = process.env.RESEND_API_KEY ? null : getTransporter();
+  if (!t && !process.env.RESEND_API_KEY) return false;
 
   const label = SIGNAL_LABELS[payload.signalType] || payload.signalType;
   const subject = `GlidePathway: ${label} — ${payload.symbol} @ $${payload.price.toFixed(2)}`;
@@ -82,6 +82,9 @@ export async function sendSignalAlertEmail(payload: SignalEmailPayload): Promise
   `;
 
   try {
+    if (!t) {
+      return sendViaResendApi({ to: payload.to, subject, text, html }, process.env.SMTP_FROM || process.env.EMAIL_FROM || DEFAULT_FROM);
+    }
     const from = process.env.SMTP_FROM || process.env.SMTP_USER;
     await t.sendMail({ from, to: payload.to, subject, text, html });
     return true;
@@ -100,11 +103,42 @@ export interface EmailMessage {
 
 /** True when SMTP is configured, so callers can tell users whether email will arrive. */
 export function isEmailConfigured(): boolean {
-  return getTransporter() !== null;
+  return !!process.env.RESEND_API_KEY || getTransporter() !== null;
+}
+
+/**
+ * Resend REST API (preferred, same setup as EliteLineup):
+ *   RESEND_API_KEY  Resend API key
+ *   EMAIL_FROM      e.g. "GlidePathway <no-reply@glidepathway.com>" (domain must be verified in Resend)
+ * When RESEND_API_KEY is set it is used for all email; otherwise the SMTP settings above are used.
+ */
+const DEFAULT_FROM = "GlidePathway <no-reply@glidepathway.com>";
+
+async function sendViaResendApi(message: EmailMessage, from: string): Promise<boolean> {
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to: [message.to], subject: message.subject, text: message.text, html: message.html }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { message?: string };
+      console.error(`[email] Resend rejected "${message.subject}": ${body?.message || `HTTP ${res.status}`}`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error(`[email] Resend request failed for "${message.subject}":`, err);
+    return false;
+  }
 }
 
 /** Sends an account email (e.g. password reset). Returns false if not configured or the send fails. */
 export async function sendEmail(message: EmailMessage): Promise<boolean> {
+  if (process.env.RESEND_API_KEY) {
+    return sendViaResendApi(message, process.env.EMAIL_FROM || process.env.SMTP_FROM || DEFAULT_FROM);
+  }
   const t = getTransporter();
   if (!t) return false;
   try {
