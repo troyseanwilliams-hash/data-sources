@@ -152,10 +152,24 @@ app.use((req, res, next) => {
 (async () => {
   await registerRoutes(httpServer, app);
 
-  // Dev convenience: ensure admin account is seeded and pinned to pro
+  // Seed the admin password from the Deployment secret, never from source code.
   const { authStorage } = await import("./replit_integrations/auth/storage");
-  const set = await authStorage.setPasswordIfMissing("troy.sean.williams@gmail.com", "Bubba@666");
-  if (set) console.log(`[seed] Password set for troy.sean.williams@gmail.com`);
+  if (process.env.NODE_ENV === "production") {
+    const adminSeedPassword = process.env.ADMIN_SEED_PASSWORD;
+    if (!adminSeedPassword) {
+      throw new Error("ADMIN_SEED_PASSWORD must be configured in production.");
+    }
+
+    const passwordUpdated = await authStorage.setPasswordIfDifferent(
+      "54853903",
+      adminSeedPassword,
+    );
+    if (passwordUpdated) {
+      console.log("[seed] Admin password synchronized from ADMIN_SEED_PASSWORD.");
+    }
+  } else {
+    console.log("[seed] Admin password synchronization is limited to production.");
+  }
 
   const adminUser = await authStorage.getUser("54853903");
   if (adminUser && adminUser.tier !== "pro") {

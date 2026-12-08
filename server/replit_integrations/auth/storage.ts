@@ -9,7 +9,7 @@ export interface IAuthStorage {
   upsertUser(user: UpsertUser): Promise<User>;
   createUser(email: string, password: string, firstName: string, lastName: string): Promise<User>;
   verifyPassword(plainPassword: string, hashedPassword: string): Promise<boolean>;
-  setPasswordIfMissing(email: string, plainPassword: string): Promise<boolean>;
+  setPasswordIfDifferent(id: string, plainPassword: string): Promise<boolean>;
 }
 
 class AuthStorage implements IAuthStorage {
@@ -42,10 +42,10 @@ class AuthStorage implements IAuthStorage {
     return bcrypt.compare(plainPassword, hashedPassword);
   }
 
-  async setPasswordIfMissing(email: string, plainPassword: string): Promise<boolean> {
-    const user = await this.getUserByEmail(email);
+  async setPasswordIfDifferent(id: string, plainPassword: string): Promise<boolean> {
+    const user = await this.getUser(id);
     if (!user) return false;
-    if (user.password) return false;
+    if (user.password && await this.verifyPassword(plainPassword, user.password)) return false;
     const hashedPassword = await bcrypt.hash(plainPassword, 12);
     await db.update(users).set({ password: hashedPassword }).where(eq(users.id, user.id));
     return true;
