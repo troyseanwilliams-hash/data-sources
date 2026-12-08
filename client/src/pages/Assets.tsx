@@ -1,30 +1,69 @@
 import { useState } from "react";
-import { useAssets, useCreateAsset, useDeleteAsset } from "@/hooks/use-finance";
+import { useAssets, useCreateAsset, useDeleteAsset, useUpdateAsset } from "@/hooks/use-finance";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Trash2, Wallet, Building, LineChart } from "lucide-react";
+import { Plus, Trash2, Wallet, Building, LineChart, Pencil } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+
+const emptyAssetForm = { name: "", type: "Bank Account", value: "" };
+const assetTypes = ["Bank Account", "Investment", "Real Estate", "Vehicle", "Other"];
 
 export default function Assets() {
   const { data: assets = [], isLoading } = useAssets();
   const createMutation = useCreateAsset();
+  const updateMutation = useUpdateAsset();
   const deleteMutation = useDeleteAsset();
   const { toast } = useToast();
   const [showForm, setShowForm] = useState(false);
-  const [formData, setFormData] = useState({ name: "", type: "Bank Account", value: "" });
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [formData, setFormData] = useState(emptyAssetForm);
+
+  const closeForm = () => {
+    setShowForm(false);
+    setEditingId(null);
+    setFormData(emptyAssetForm);
+  };
+
+  const handleAddAsset = () => {
+    if (showForm && editingId === null) {
+      closeForm();
+      return;
+    }
+    setEditingId(null);
+    setFormData(emptyAssetForm);
+    setShowForm(true);
+  };
+
+  const handleEditAsset = (asset: (typeof assets)[number]) => {
+    setEditingId(asset.id);
+    setFormData({ name: asset.name, type: asset.type, value: String(asset.value) });
+    setShowForm(true);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    createMutation.mutate({
+    const data = {
       name: formData.name,
       type: formData.type,
-      value: formData.value // Backend schema coerces to numeric string/number
-    }, {
-      onSuccess: () => {
-        setShowForm(false);
-        setFormData({ name: "", type: "Bank Account", value: "" });
-      }
-    });
+      value: formData.value
+    };
+
+    if (editingId !== null) {
+      updateMutation.mutate({ id: editingId, ...data }, {
+        onSuccess: () => {
+          closeForm();
+          toast({ title: `Updated ${data.name}` });
+        },
+        onError: (err: Error) => toast({
+          title: "Couldn't update asset",
+          description: err.message || "Please try again",
+          variant: "destructive",
+        }),
+      });
+      return;
+    }
+
+    createMutation.mutate(data, { onSuccess: closeForm });
   };
 
   const getIcon = (type: string) => {
@@ -41,7 +80,7 @@ export default function Assets() {
           <p className="text-muted-foreground mt-1">Manage your bank accounts, investments, and properties.</p>
         </div>
         <button
-          onClick={() => setShowForm(!showForm)}
+          onClick={handleAddAsset}
           className="px-5 py-2.5 rounded-xl font-semibold bg-primary text-primary-foreground shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all flex items-center gap-2"
         >
           <Plus size={18} /> Add Asset
@@ -57,7 +96,7 @@ export default function Assets() {
             onSubmit={handleSubmit}
             className="glass-panel p-6 rounded-2xl overflow-hidden"
           >
-            <h3 className="font-display font-bold text-lg mb-4">New Asset Details</h3>
+            <h3 className="font-display font-bold text-lg mb-4">{editingId !== null ? "Edit Asset" : "New Asset Details"}</h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
                 <label className="block text-sm font-medium mb-1.5">Asset Name</label>
@@ -76,11 +115,8 @@ export default function Assets() {
                   onChange={(e) => setFormData(p => ({ ...p, type: e.target.value }))}
                   className="w-full px-4 py-2.5 rounded-xl bg-background border border-border focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all"
                 >
-                  <option>Bank Account</option>
-                  <option>Investment</option>
-                  <option>Real Estate</option>
-                  <option>Vehicle</option>
-                  <option>Other</option>
+                  {!assetTypes.includes(formData.type) && <option value={formData.type}>{formData.type}</option>}
+                  {assetTypes.map((type) => <option key={type} value={type}>{type}</option>)}
                 </select>
               </div>
               <div>
@@ -99,17 +135,19 @@ export default function Assets() {
             <div className="mt-6 flex justify-end gap-3">
               <button
                 type="button"
-                onClick={() => setShowForm(false)}
+                onClick={closeForm}
                 className="px-5 py-2.5 rounded-xl font-medium text-muted-foreground hover:bg-muted transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={createMutation.isPending}
+                disabled={createMutation.isPending || updateMutation.isPending}
                 className="px-6 py-2.5 rounded-xl font-semibold bg-foreground text-background shadow-md hover:bg-foreground/90 disabled:opacity-50 transition-colors"
               >
-                {createMutation.isPending ? "Saving..." : "Save Asset"}
+                {createMutation.isPending || updateMutation.isPending
+                  ? "Saving..."
+                  : editingId !== null ? "Save Changes" : "Save Asset"}
               </button>
             </div>
           </motion.form>
@@ -136,17 +174,30 @@ export default function Assets() {
                 <div className="w-12 h-12 rounded-xl bg-background shadow-sm border border-border/50 flex items-center justify-center">
                   {getIcon(asset.type)}
                 </div>
-                <button
-                  onClick={() => deleteMutation.mutate(asset.id, {
-                    onSuccess: () => toast({ title: `Removed ${asset.name}` }),
-                    onError: (err: any) => toast({ title: "Couldn't delete asset", description: err?.message || "Please try again", variant: "destructive" }),
-                  })}
-                  disabled={deleteMutation.isPending}
-                  className="p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg opacity-0 group-hover:opacity-100 transition-all"
-                  title="Delete asset"
-                >
-                  <Trash2 size={16} />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleEditAsset(asset)}
+                    className="p-2 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-lg opacity-100 focus-visible:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 transition-all"
+                    title="Edit asset"
+                    aria-label={`Edit ${asset.name}`}
+                    data-testid={`button-edit-asset-${asset.id}`}
+                  >
+                    <Pencil size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteMutation.mutate(asset.id, {
+                      onSuccess: () => toast({ title: `Removed ${asset.name}` }),
+                      onError: (err: any) => toast({ title: "Couldn't delete asset", description: err?.message || "Please try again", variant: "destructive" }),
+                    })}
+                    disabled={deleteMutation.isPending}
+                    className="p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg opacity-100 focus-visible:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 transition-all"
+                    title="Delete asset"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
               </div>
               <p className="text-sm font-medium text-muted-foreground">{asset.type}</p>
               <h3 className="text-lg font-bold text-foreground truncate">{asset.name}</h3>

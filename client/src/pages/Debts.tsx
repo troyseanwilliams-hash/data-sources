@@ -1,34 +1,77 @@
 import { useState } from "react";
-import { useDebts, useCreateDebt, useDeleteDebt } from "@/hooks/use-finance";
+import { useDebts, useCreateDebt, useDeleteDebt, useUpdateDebt } from "@/hooks/use-finance";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Trash2, CreditCard, GraduationCap, Home } from "lucide-react";
+import { Plus, Trash2, CreditCard, GraduationCap, Home, Pencil } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+
+const emptyDebtForm = { name: "", type: "Credit Card", amount: "", interestRate: "", minimumPayment: "" };
+const debtTypes = ["Credit Card", "Student Loan", "Mortgage", "Auto Loan", "Personal Loan"];
 
 export default function Debts() {
   const { data: debts = [], isLoading } = useDebts();
   const createMutation = useCreateDebt();
+  const updateMutation = useUpdateDebt();
   const deleteMutation = useDeleteDebt();
   const { toast } = useToast();
   const [showForm, setShowForm] = useState(false);
-  const [formData, setFormData] = useState({ 
-    name: "", type: "Credit Card", amount: "", interestRate: "", minimumPayment: "" 
-  });
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [formData, setFormData] = useState(emptyDebtForm);
+
+  const closeForm = () => {
+    setShowForm(false);
+    setEditingId(null);
+    setFormData(emptyDebtForm);
+  };
+
+  const handleAddDebt = () => {
+    if (showForm && editingId === null) {
+      closeForm();
+      return;
+    }
+    setEditingId(null);
+    setFormData(emptyDebtForm);
+    setShowForm(true);
+  };
+
+  const handleEditDebt = (debt: (typeof debts)[number]) => {
+    setEditingId(debt.id);
+    setFormData({
+      name: debt.name,
+      type: debt.type,
+      amount: String(debt.amount),
+      interestRate: String(debt.interestRate),
+      minimumPayment: String(debt.minimumPayment),
+    });
+    setShowForm(true);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    createMutation.mutate({
+    const data = {
       name: formData.name,
       type: formData.type,
       amount: formData.amount,
       interestRate: formData.interestRate,
       minimumPayment: formData.minimumPayment
-    }, {
-      onSuccess: () => {
-        setShowForm(false);
-        setFormData({ name: "", type: "Credit Card", amount: "", interestRate: "", minimumPayment: "" });
-      }
-    });
+    };
+
+    if (editingId !== null) {
+      updateMutation.mutate({ id: editingId, ...data }, {
+        onSuccess: () => {
+          closeForm();
+          toast({ title: `Updated ${data.name}` });
+        },
+        onError: (err: Error) => toast({
+          title: "Couldn't update debt",
+          description: err.message || "Please try again",
+          variant: "destructive",
+        }),
+      });
+      return;
+    }
+
+    createMutation.mutate(data, { onSuccess: closeForm });
   };
 
   const getIcon = (type: string) => {
@@ -45,7 +88,7 @@ export default function Debts() {
           <p className="text-muted-foreground mt-1">Track liabilities and plan your payoff strategy.</p>
         </div>
         <button
-          onClick={() => setShowForm(!showForm)}
+          onClick={handleAddDebt}
           className="px-5 py-2.5 rounded-xl font-semibold bg-primary text-primary-foreground shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all flex items-center gap-2"
         >
           <Plus size={18} /> Add Liability
@@ -61,7 +104,7 @@ export default function Debts() {
             onSubmit={handleSubmit}
             className="glass-panel p-6 rounded-2xl overflow-hidden border-rose-500/20 shadow-rose-500/5"
           >
-            <h3 className="font-display font-bold text-lg mb-4">New Debt Details</h3>
+            <h3 className="font-display font-bold text-lg mb-4">{editingId !== null ? "Edit Debt" : "New Debt Details"}</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
               <div className="lg:col-span-2">
                 <label className="block text-sm font-medium mb-1.5">Debt Name</label>
@@ -70,11 +113,8 @@ export default function Debts() {
               <div className="lg:col-span-1">
                 <label className="block text-sm font-medium mb-1.5">Type</label>
                 <select value={formData.type} onChange={(e) => setFormData(p => ({ ...p, type: e.target.value }))} className="w-full px-4 py-2.5 rounded-xl bg-background border border-border focus:border-primary outline-none transition-all">
-                  <option>Credit Card</option>
-                  <option>Student Loan</option>
-                  <option>Mortgage</option>
-                  <option>Auto Loan</option>
-                  <option>Personal Loan</option>
+                  {!debtTypes.includes(formData.type) && <option value={formData.type}>{formData.type}</option>}
+                  {debtTypes.map((type) => <option key={type} value={type}>{type}</option>)}
                 </select>
               </div>
               <div className="lg:col-span-1">
@@ -91,9 +131,11 @@ export default function Debts() {
               </div>
             </div>
             <div className="mt-6 flex justify-end gap-3">
-              <button type="button" onClick={() => setShowForm(false)} className="px-5 py-2.5 rounded-xl font-medium text-muted-foreground hover:bg-muted transition-colors">Cancel</button>
-              <button type="submit" disabled={createMutation.isPending} className="px-6 py-2.5 rounded-xl font-semibold bg-rose-600 text-white shadow-md hover:bg-rose-700 disabled:opacity-50 transition-colors">
-                {createMutation.isPending ? "Saving..." : "Save Liability"}
+              <button type="button" onClick={closeForm} className="px-5 py-2.5 rounded-xl font-medium text-muted-foreground hover:bg-muted transition-colors">Cancel</button>
+              <button type="submit" disabled={createMutation.isPending || updateMutation.isPending} className="px-6 py-2.5 rounded-xl font-semibold bg-rose-600 text-white shadow-md hover:bg-rose-700 disabled:opacity-50 transition-colors">
+                {createMutation.isPending || updateMutation.isPending
+                  ? "Saving..."
+                  : editingId !== null ? "Save Changes" : "Save Liability"}
               </button>
             </div>
           </motion.form>
@@ -119,16 +161,30 @@ export default function Debts() {
                 <div className="w-12 h-12 rounded-xl bg-background shadow-sm border border-border/50 flex items-center justify-center">
                   {getIcon(debt.type)}
                 </div>
-                <button
-                  onClick={() => deleteMutation.mutate(debt.id, {
-                    onSuccess: () => toast({ title: `Removed ${debt.name}` }),
-                    onError: (err: any) => toast({ title: "Couldn't delete debt", description: err?.message || "Please try again", variant: "destructive" }),
-                  })}
-                  disabled={deleteMutation.isPending}
-                  className="p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg opacity-0 group-hover:opacity-100 transition-all"
-                >
-                  <Trash2 size={16} />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleEditDebt(debt)}
+                    className="p-2 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-lg opacity-100 focus-visible:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 transition-all"
+                    title="Edit debt"
+                    aria-label={`Edit ${debt.name}`}
+                    data-testid={`button-edit-debt-${debt.id}`}
+                  >
+                    <Pencil size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteMutation.mutate(debt.id, {
+                      onSuccess: () => toast({ title: `Removed ${debt.name}` }),
+                      onError: (err: any) => toast({ title: "Couldn't delete debt", description: err?.message || "Please try again", variant: "destructive" }),
+                    })}
+                    disabled={deleteMutation.isPending}
+                    className="p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg opacity-100 focus-visible:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 transition-all"
+                    title="Delete debt"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
               </div>
               <p className="text-sm font-medium text-muted-foreground">{debt.type}</p>
               <h3 className="text-lg font-bold text-foreground truncate">{debt.name}</h3>

@@ -5,11 +5,13 @@ export const api = {
   assets: {
     list: { method: 'GET' as const, path: '/api/assets' as const, responses: { 200: z.array(z.custom<typeof assets.$inferSelect>()) } },
     create: { method: 'POST' as const, path: '/api/assets' as const, input: insertAssetSchema, responses: { 201: z.custom<typeof assets.$inferSelect>() } },
+    update: { method: 'PATCH' as const, path: '/api/assets/:id' as const, input: insertAssetSchema.partial() },
     delete: { method: 'DELETE' as const, path: '/api/assets/:id' as const, responses: { 204: z.void() } },
   },
   debts: {
     list: { method: 'GET' as const, path: '/api/debts' as const, responses: { 200: z.array(z.custom<typeof debts.$inferSelect>()) } },
     create: { method: 'POST' as const, path: '/api/debts' as const, input: insertDebtSchema, responses: { 201: z.custom<typeof debts.$inferSelect>() } },
+    update: { method: 'PATCH' as const, path: '/api/debts/:id' as const, input: insertDebtSchema.partial() },
     delete: { method: 'DELETE' as const, path: '/api/debts/:id' as const, responses: { 204: z.void() } },
   },
   subscriptions: {
@@ -70,7 +72,9 @@ export function buildUrl(path: string, params?: Record<string, string | number>)
 }
 
 export type AssetInput = z.infer<typeof api.assets.create.input>;
+export type AssetUpdateInput = z.infer<typeof api.assets.update.input>;
 export type DebtInput = z.infer<typeof api.debts.create.input>;
+export type DebtUpdateInput = z.infer<typeof api.debts.update.input>;
 export type SubscriptionInput = z.infer<typeof api.subscriptions.create.input>;
 export type IntakeInput = z.infer<typeof api.intake.submit.input>;
 export type PortfolioInput = z.infer<typeof api.portfolios.create.input>;

@@ -1144,6 +1144,15 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
       res.status(201).json(await storage.createAsset(req.user.claims.sub, input));
     } catch (e: any) { res.status(400).json({ message: e.message }); }
   });
+  app.patch(api.assets.update.path, isAuthenticated, async (req: any, res) => {
+    try {
+      const id = Number(req.params.id);
+      const input = api.assets.update.input.parse(req.body);
+      const updated = await storage.updateAsset(req.user.claims.sub, id, input);
+      if (!updated) return res.status(404).json({ message: "Asset not found" });
+      res.json(updated);
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
   app.delete(api.assets.delete.path, isAuthenticated, async (req: any, res) => {
     try {
       const id = Number(req.params.id);
@@ -1162,6 +1171,15 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
     try {
       const input = api.debts.create.input.parse(req.body);
       res.status(201).json(await storage.createDebt(req.user.claims.sub, input));
+    } catch (e: any) { res.status(400).json({ message: e.message }); }
+  });
+  app.patch(api.debts.update.path, isAuthenticated, async (req: any, res) => {
+    try {
+      const id = Number(req.params.id);
+      const input = api.debts.update.input.parse(req.body);
+      const updated = await storage.updateDebt(req.user.claims.sub, id, input);
+      if (!updated) return res.status(404).json({ message: "Debt not found" });
+      res.json(updated);
     } catch (e: any) { res.status(400).json({ message: e.message }); }
   });
   app.delete(api.debts.delete.path, isAuthenticated, async (req: any, res) => {
