@@ -8,7 +8,7 @@ import {
   futureValueOfMonthly, monthlyContribForTarget, inflate, rmdStartAge, IRS_LIMITS,
 } from "@shared/retirementMath";
 import { z } from "zod";
-import { setupAuth, registerAuthRoutes, registerUserEndpoint } from "./replit_integrations/auth";
+import { setupAuth, registerAuthRoutes, registerUserEndpoint, registerWelcomeEndpoint } from "./replit_integrations/auth";
 import { registerChatRoutes } from "./replit_integrations/chat";
 import { registerImageRoutes } from "./replit_integrations/image";
 import { getStockPrice, getStockQuote, type StockQuote } from "./services/stockPrice";
@@ -313,6 +313,7 @@ export async function registerRoutes(
   await setupAuth(app);
   registerAuthRoutes(app);
   registerUserEndpoint(app);
+  registerWelcomeEndpoint(app);
   registerChatRoutes(app);
   registerImageRoutes(app);
 

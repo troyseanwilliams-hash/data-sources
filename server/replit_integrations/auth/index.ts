@@ -1,3 +1,3 @@
 export { setupAuth, isAuthenticated, getSession } from "./replitAuth";
 export { authStorage, type IAuthStorage } from "./storage";
-export { registerAuthRoutes, registerUserEndpoint } from "./routes";
+export { registerAuthRoutes, registerUserEndpoint, registerWelcomeEndpoint } from "./routes";
