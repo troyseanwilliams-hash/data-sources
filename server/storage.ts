@@ -5,13 +5,11 @@ import { eq, inArray, and } from "drizzle-orm";
 export interface IStorage {
   getAssets(userId: string): Promise<Asset[]>;
   createAsset(userId: string, asset: InsertAsset): Promise<Asset>;
-  updateAsset(userId: string, id: number, data: Partial<InsertAsset>): Promise<Asset | undefined>;
   getAssetById(id: number): Promise<Asset | undefined>;
   deleteAsset(id: number): Promise<void>;
 
   getDebts(userId: string): Promise<Debt[]>;
   createDebt(userId: string, debt: InsertDebt): Promise<Debt>;
-  updateDebt(userId: string, id: number, data: Partial<InsertDebt>): Promise<Debt | undefined>;
   getDebtById(id: number): Promise<Debt | undefined>;
   deleteDebt(id: number): Promise<void>;
 
@@ -72,14 +70,6 @@ export class DatabaseStorage implements IStorage {
     const [result] = await db.insert(assets).values({ ...asset, userId }).returning();
     return result;
   }
-  async updateAsset(userId: string, id: number, data: Partial<InsertAsset>) {
-    const [result] = await db
-      .update(assets)
-      .set(data)
-      .where(and(eq(assets.id, id), eq(assets.userId, userId)))
-      .returning();
-    return result;
-  }
   async getAssetById(id: number) {
     const [result] = await db.select().from(assets).where(eq(assets.id, id));
     return result;
@@ -93,14 +83,6 @@ export class DatabaseStorage implements IStorage {
   }
   async createDebt(userId: string, debt: InsertDebt) {
     const [result] = await db.insert(debts).values({ ...debt, userId }).returning();
-    return result;
-  }
-  async updateDebt(userId: string, id: number, data: Partial<InsertDebt>) {
-    const [result] = await db
-      .update(debts)
-      .set(data)
-      .where(and(eq(debts.id, id), eq(debts.userId, userId)))
-      .returning();
     return result;
   }
   async getDebtById(id: number) {

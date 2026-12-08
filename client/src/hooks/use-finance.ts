@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, buildUrl, type AssetInput, type AssetUpdateInput, type DebtInput, type DebtUpdateInput, type SubscriptionInput, type IntakeInput, type PortfolioInput, type HoldingInput } from "@shared/routes";
+import { api, buildUrl, type AssetInput, type DebtInput, type SubscriptionInput, type IntakeInput, type PortfolioInput, type HoldingInput } from "@shared/routes";
 
 // --- API Helpers ---
 async function fetchApi<T>(path: string, options?: RequestInit): Promise<T> {
@@ -62,22 +62,6 @@ export function useCreateAsset() {
   });
 }
 
-export function useUpdateAsset() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, ...data }: AssetUpdateInput & { id: number }) =>
-      fetchApi(buildUrl(api.assets.update.path, { id }), {
-        method: api.assets.update.method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [api.assets.list.path] });
-      queryClient.invalidateQueries({ queryKey: ["/api/insights/recommendations"] });
-    },
-  });
-}
-
 export function useDeleteAsset() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -106,22 +90,6 @@ export function useCreateDebt() {
     mutationFn: (data: DebtInput) =>
       fetchApi(api.debts.create.path, {
         method: api.debts.create.method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [api.debts.list.path] });
-      queryClient.invalidateQueries({ queryKey: ["/api/insights/recommendations"] });
-    },
-  });
-}
-
-export function useUpdateDebt() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, ...data }: DebtUpdateInput & { id: number }) =>
-      fetchApi(buildUrl(api.debts.update.path, { id }), {
-        method: api.debts.update.method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       }),

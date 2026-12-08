@@ -24,6 +24,7 @@ import {
 import { requireSignalsAccess, getSignalsTier, applyTierCaps, SIGNALS_TIER_LIMITS } from "./admin";
 
 import { isAuthenticated, authStorage } from "./replit_integrations/auth";
+import { registerAssetDebtEditRoutes } from "./editRoutes";
 
 const aiClient = new OpenAI({
   apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
@@ -1118,15 +1119,6 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
       res.status(201).json(await storage.createAsset(req.user.claims.sub, input));
     } catch (e: any) { res.status(400).json({ message: e.message }); }
   });
-  app.patch(api.assets.update.path, isAuthenticated, async (req: any, res) => {
-    try {
-      const id = Number(req.params.id);
-      const input = api.assets.update.input.parse(req.body);
-      const updated = await storage.updateAsset(req.user.claims.sub, id, input);
-      if (!updated) return res.status(404).json({ message: "Asset not found" });
-      res.json(updated);
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
-  });
   app.delete(api.assets.delete.path, isAuthenticated, async (req: any, res) => {
     try {
       const id = Number(req.params.id);
@@ -1147,15 +1139,6 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
       res.status(201).json(await storage.createDebt(req.user.claims.sub, input));
     } catch (e: any) { res.status(400).json({ message: e.message }); }
   });
-  app.patch(api.debts.update.path, isAuthenticated, async (req: any, res) => {
-    try {
-      const id = Number(req.params.id);
-      const input = api.debts.update.input.parse(req.body);
-      const updated = await storage.updateDebt(req.user.claims.sub, id, input);
-      if (!updated) return res.status(404).json({ message: "Debt not found" });
-      res.json(updated);
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
-  });
   app.delete(api.debts.delete.path, isAuthenticated, async (req: any, res) => {
     try {
       const id = Number(req.params.id);
@@ -1165,6 +1148,9 @@ Respond ONLY with a valid JSON object (no markdown, no explanation):
       res.status(204).send();
     } catch (e: any) { res.status(400).json({ message: e.message }); }
   });
+
+  // Edit (PATCH) endpoints for assets and debts
+  registerAssetDebtEditRoutes(app, isAuthenticated);
 
   // ── Subscriptions ────────────────────────────────────────────────────────
   app.get(api.subscriptions.list.path, isAuthenticated, async (req: any, res) => {
