@@ -4,6 +4,7 @@ import { serveStatic } from "./static";
 import { createServer } from "http";
 import { initCronJobs } from "./cron";
 import { pool } from "./db";
+import { registerInboundEmail } from "./inboundEmail";
 
 const app = express();
 const httpServer = createServer(app);
@@ -110,6 +111,9 @@ app.post(
     }
   },
 );
+
+// ── Resend inbound email webhook (raw body for signature check) ─────────────
+registerInboundEmail(app);
 
 app.use(
   express.json({
