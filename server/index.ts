@@ -5,6 +5,7 @@ import { createServer } from "http";
 import { initCronJobs } from "./cron";
 import { pool } from "./db";
 import { registerInboundEmail } from "./inboundEmail";
+import { registerCartChain } from "./cartChain";
 
 const app = express();
 const httpServer = createServer(app);
@@ -114,6 +115,7 @@ app.post(
 
 // ── Resend inbound email webhook (raw body for signature check) ─────────────
 registerInboundEmail(app);
+registerCartChain(app);
 
 app.use(
   express.json({
