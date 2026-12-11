@@ -117,6 +117,20 @@ async function forwardEmail(emailId: string): Promise<void> {
   if (!res.ok) throw new Error(`forward send failed: HTTP ${res.status} ${await res.text().catch(() => "")}`);
 }
 
+/** Domains this app forwards for (INBOUND_DOMAINS, comma list; default glidepathway.com). */
+export function isForOurDomain(to: unknown): boolean {
+  const domains = (process.env.INBOUND_DOMAINS || "glidepathway.com")
+    .split(",")
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean);
+  const list = Array.isArray(to) ? to : [];
+  return list.some((raw) => {
+    const m = String(raw).match(/<([^>]+)>/);
+    const addr = (m ? m[1] : String(raw)).trim().toLowerCase();
+    return domains.includes(addr.split("@")[1] || "");
+  });
+}
+
 export function registerInboundEmail(app: Express) {
   // Raw body is needed for signature verification, so this route is registered
   // before express.json() in index.ts.
@@ -139,6 +153,11 @@ export function registerInboundEmail(app: Express) {
       return res.status(400).json({ error: "Invalid JSON" });
     }
     if (event?.type !== "email.received" || !event?.data?.email_id) return res.status(200).json({ ignored: true });
+
+    // Resend sends every received email on the account to every webhook, so
+    // only handle mail addressed to our own domain(s). Other sites (e.g.
+    // freshandsaltprints.com) forward their own mail.
+    if (!isForOurDomain(event.data.to)) return res.status(200).json({ ignored: true, reason: "other domain" });
 
     try {
       await forwardEmail(event.data.email_id);
